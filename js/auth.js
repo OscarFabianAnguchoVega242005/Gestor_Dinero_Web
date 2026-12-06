@@ -65,3 +65,10 @@ document.addEventListener('keydown', (e) => {
   const loginVisible = document.getElementById('form-login').style.display !== 'none';
   if (loginVisible) handleLogin(); else handleRegister();
 });
+
+// Eventos (sin manejadores inline, compatible con CSP)
+const AUTH_ACTIONS = { switchTab, togglePassword, handleLogin, handleRegister };
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (el && Object.hasOwn(AUTH_ACTIONS, el.dataset.action)) AUTH_ACTIONS[el.dataset.action](el.dataset.arg, el);
+});

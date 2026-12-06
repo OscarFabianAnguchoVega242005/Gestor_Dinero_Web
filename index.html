@@ -2,6 +2,8 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MiPlata — Dashboard</title>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -280,7 +282,7 @@
     <div class="logo">MiPlata 💜</div>
     <div class="topbar-right">
       <div class="user-chip" id="user-name">...</div>
-      <button class="btn-logout" onclick="handleLogout()">Salir</button>
+      <button class="btn-logout" data-action="handleLogout">Salir</button>
     </div>
   </div>
 
@@ -291,7 +293,7 @@
 
       <div class="period-bar">
         <label id="period-label">Período:</label>
-        <select id="period-select" title="Seleccionar período" onchange="onPeriodChange()"></select>
+        <select id="period-select" title="Seleccionar período" data-change="onPeriodChange"></select>
       </div>
 
       <div class="balance-card">
@@ -324,13 +326,13 @@
       </div>
 
       <div class="quick-actions">
-        <button class="quick-btn salary" onclick="openSalaryModal()">
+        <button class="quick-btn salary" data-action="openSalaryModal">
           <span class="qicon">💵</span>Agregar sueldo
         </button>
-        <button class="quick-btn expense" onclick="switchView('add'); setType('expense')">
+        <button class="quick-btn expense" data-action="quickExpense">
           <span class="qicon">💸</span>Gasto
         </button>
-        <button class="quick-btn saving" onclick="switchView('savings')">
+        <button class="quick-btn saving" data-action="switchView" data-arg="savings">
           <span class="qicon">🏦</span>Ahorros
         </button>
       </div>
@@ -357,10 +359,10 @@
       <h2 class="page-title">Nuevo movimiento</h2>
 
       <div class="type-toggle">
-        <button class="type-btn expense active" id="type-expense" onclick="setType('expense')">💸 Gasto</button>
-        <button class="type-btn income"         id="type-income"  onclick="setType('income')">💰 Ingreso</button>
-        <button class="type-btn saving"         id="type-saving"  onclick="setType('saving')">🏦 Ahorro</button>
-        <button class="type-btn recurring"      id="type-recurring" onclick="setType('recurring')">📋 Lista</button>
+        <button class="type-btn expense active" id="type-expense" data-action="setType" data-arg="expense">💸 Gasto</button>
+        <button class="type-btn income"         id="type-income"  data-action="setType" data-arg="income">💰 Ingreso</button>
+        <button class="type-btn saving"         id="type-saving"  data-action="setType" data-arg="saving">🏦 Ahorro</button>
+        <button class="type-btn recurring"      id="type-recurring" data-action="setType" data-arg="recurring">📋 Lista</button>
       </div>
 
       <div class="form-group">
@@ -407,7 +409,7 @@
         </select>
       </div>
 
-      <button class="btn-submit expense" id="btn-submit" onclick="handleAdd()">Registrar gasto</button>
+      <button class="btn-submit expense" id="btn-submit" data-action="handleAdd">Registrar gasto</button>
     </div>
 
     <!-- ══ VIEW: RECURRING ══ -->
@@ -447,7 +449,7 @@
         </div>
         <div class="form-group">
           <label>Frecuencia</label>
-          <select class="full" id="rec-frequency" title="Frecuencia" onchange="onRecFreqChange()">
+          <select class="full" id="rec-frequency" title="Frecuencia" data-change="onRecFreqChange">
             <option value="daily">Diario (elige días)</option>
             <option value="weekly">Una vez por período</option>
           </select>
@@ -467,7 +469,7 @@
           </div>
         </div>
 
-        <button class="btn-submit income" onclick="handleAddRecurring()">Agregar a la lista</button>
+        <button class="btn-submit income" data-action="handleAddRecurring">Agregar a la lista</button>
       </div>
 
       <!-- Lista de recurrentes activos -->
@@ -489,7 +491,7 @@
 
       <div class="savings-grid" id="savings-grid"></div>
 
-      <button class="btn-new-saving" onclick="openNewGoalModal()">+ Nueva meta de ahorro</button>
+      <button class="btn-new-saving" data-action="openNewGoalModal">+ Nueva meta de ahorro</button>
 
       <div class="card" style="margin-top:14px">
         <div class="card-title">📋 Historial de depósitos</div>
@@ -519,7 +521,7 @@
 
       <div class="card settings-section">
         <div class="card-title">⚠️ Zona peligrosa</div>
-        <button class="btn-danger" onclick="confirmClearAll()">Borrar todos mis datos</button>
+        <button class="btn-danger" data-action="confirmClearAll">Borrar todos mis datos</button>
       </div>
     </div>
 
@@ -527,11 +529,11 @@
 
   <!-- Bottom nav -->
   <nav class="bottom-nav">
-    <button class="nav-btn active" id="nav-home"      onclick="switchView('home')">      <span class="icon">🏠</span>Inicio</button>
-    <button class="nav-btn"        id="nav-add"       onclick="switchView('add')">       <span class="icon">➕</span>Agregar</button>
-    <button class="nav-btn"        id="nav-recurring" onclick="switchView('recurring')"> <span class="icon">📋</span>Lista</button>
-    <button class="nav-btn"        id="nav-savings"   onclick="switchView('savings')">   <span class="icon">🏦</span>Ahorros</button>
-    <button class="nav-btn"        id="nav-settings"  onclick="switchView('settings')">  <span class="icon">⚙️</span>Config</button>
+    <button class="nav-btn active" id="nav-home"      data-action="switchView" data-arg="home">      <span class="icon">🏠</span>Inicio</button>
+    <button class="nav-btn"        id="nav-add"       data-action="switchView" data-arg="add">       <span class="icon">➕</span>Agregar</button>
+    <button class="nav-btn"        id="nav-recurring" data-action="switchView" data-arg="recurring"> <span class="icon">📋</span>Lista</button>
+    <button class="nav-btn"        id="nav-savings"   data-action="switchView" data-arg="savings">   <span class="icon">🏦</span>Ahorros</button>
+    <button class="nav-btn"        id="nav-settings"  data-action="switchView" data-arg="settings">  <span class="icon">⚙️</span>Config</button>
   </nav>
 
   <!-- Modal: Agregar sueldo -->
@@ -547,8 +549,8 @@
         <input type="text" id="salary-desc" placeholder="Ej: Sueldo enero" />
       </div>
       <div class="modal-actions">
-        <button class="btn-cancel" onclick="closeModal('modal-salary')">Cancelar</button>
-        <button class="btn-confirm-green" onclick="handleSalary()">Registrar</button>
+        <button class="btn-cancel" data-action="closeModal" data-arg="modal-salary">Cancelar</button>
+        <button class="btn-confirm-green" data-action="handleSalary">Registrar</button>
       </div>
     </div>
   </div>
@@ -562,8 +564,8 @@
         <input type="text" id="goal-name" placeholder="Nombre del ahorro" maxlength="40" />
       </div>
       <div class="modal-actions">
-        <button class="btn-cancel" onclick="closeModal('modal-new-goal')">Cancelar</button>
-        <button class="btn-confirm-blue" onclick="handleNewGoal()">Crear</button>
+        <button class="btn-cancel" data-action="closeModal" data-arg="modal-new-goal">Cancelar</button>
+        <button class="btn-confirm-blue" data-action="handleNewGoal">Crear</button>
       </div>
     </div>
   </div>
@@ -574,7 +576,7 @@
       <h3 id="modal-title">¿Confirmar?</h3>
       <p id="modal-msg">Esta acción no se puede deshacer.</p>
       <div class="modal-actions">
-        <button class="btn-cancel" onclick="closeModal('modal-confirm')">Cancelar</button>
+        <button class="btn-cancel" data-action="closeModal" data-arg="modal-confirm">Cancelar</button>
         <button class="btn-confirm-red" id="modal-ok">Confirmar</button>
       </div>
     </div>
@@ -583,7 +585,7 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
   <script src="js/config.js"></script>
   <script src="js/app.js"></script>
 </body>

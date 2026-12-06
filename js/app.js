@@ -106,7 +106,7 @@ function buildPeriodSelector() {
 
   const sel = document.getElementById('period-select');
   sel.innerHTML = allKeys.map(k =>
-    `<option value="${k}">${periodLabel(k, type)}</option>`
+    `<option value="${esc(k)}">${esc(periodLabel(k, type))}</option>`
   ).join('');
   sel.value = selectedKey;
 
@@ -156,6 +156,13 @@ function periodTxns(key) {
 }
 
 // ── Formateo ──────────────────────────────────────────────
+
+// Escapa texto antes de insertarlo en HTML (datos de la BD o del usuario).
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
 
 function formatCOP(n) {
   const abs = Math.abs(n);
@@ -255,7 +262,7 @@ function renderCategories(txns, totalExpense) {
     const pct = totalExpense === 0 ? 0 : Math.round((amt / totalExpense) * 100);
     return `
       <div class="cat-row">
-        <div class="cat-row-top"><span class="cat-name">${cat}</span><span class="cat-amt">${formatCOP(amt)}</span></div>
+        <div class="cat-row-top"><span class="cat-name">${esc(cat)}</span><span class="cat-amt">${formatCOP(amt)}</span></div>
         <div class="cat-fill"><div class="cat-inner" style="width:${pct}%"></div></div>
       </div>`;
   }).join('');
@@ -281,14 +288,14 @@ function renderTxList(txns) {
       ? ' <span style="font-size:9px;color:var(--orange);font-weight:600">🔄</span>' : '';
     return `
       <div class="tx-item">
-        <div class="tx-icon ${cls}">${emoji}</div>
+        <div class="tx-icon ${cls}">${esc(emoji)}</div>
         <div class="tx-info">
-          <div class="tx-desc">${t.description}${recTag}</div>
-          <div class="tx-meta">${meta}</div>
+          <div class="tx-desc">${esc(t.description)}${recTag}</div>
+          <div class="tx-meta">${esc(meta)}</div>
         </div>
         <div class="tx-right">
           <span class="tx-amount ${cls}">${sign}${formatCOP(t.amount)}</span>
-          <button class="btn-del" onclick="confirmDelete('${t.id}','${t.description.replace(/'/g,"\\'")}')">✕</button>
+          <button class="btn-del" data-del="tx" data-id="${esc(t.id)}">✕</button>
         </div>
       </div>`;
   }).join('');
@@ -319,8 +326,8 @@ function renderSavings() {
       const count = transactions.filter(t => t.type === 'saving' && t.goal_id === g.id).length;
       return `
         <div class="saving-card">
-          <button class="saving-card-del" onclick="confirmDeleteGoal('${g.id}','${g.name.replace(/'/g,"\\'")}')">✕</button>
-          <div class="saving-card-name">${g.name}</div>
+          <button class="saving-card-del" data-del="goal" data-id="${esc(g.id)}">✕</button>
+          <div class="saving-card-name">${esc(g.name)}</div>
           <div class="saving-card-amount">${formatCOP(total)}</div>
           <div class="saving-card-count">${count} depósito${count !== 1 ? 's' : ''}</div>
         </div>`;
@@ -338,12 +345,12 @@ function renderSavings() {
         <div class="tx-item">
           <div class="tx-icon saving">🏦</div>
           <div class="tx-info">
-            <div class="tx-desc">${t.description}</div>
-            <div class="tx-meta">${goalName} · ${t.week_day}</div>
+            <div class="tx-desc">${esc(t.description)}</div>
+            <div class="tx-meta">${esc(goalName)} · ${esc(t.week_day)}</div>
           </div>
           <div class="tx-right">
             <span class="tx-amount saving">-${formatCOP(t.amount)}</span>
-            <button class="btn-del" onclick="confirmDelete('${t.id}','${t.description.replace(/'/g,"\\'")}')">✕</button>
+            <button class="btn-del" data-del="tx" data-id="${esc(t.id)}">✕</button>
           </div>
         </div>`;
     }).join('');
@@ -353,7 +360,7 @@ function renderSavings() {
 function buildSavingGoalSelect() {
   const sel = document.getElementById('add-saving-goal');
   sel.innerHTML = '<option value="">— Sin asignar —</option>'
-    + savingGoals.map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+    + savingGoals.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
 }
 
 function openNewGoalModal() {
@@ -622,19 +629,19 @@ function renderRecurringList() {
     const freqLabel = r.frequency === 'daily' ? 'Diario' : `Cada ${periodName}`;
     const days = r.frequency === 'daily'
       ? (Array.isArray(r.active_days) ? r.active_days : [])
-          .map(d => `<span class="rec-day-pill">${d.substring(0,2)}</span>`).join('')
+          .map(d => `<span class="rec-day-pill">${esc(String(d).substring(0,2))}</span>`).join('')
       : `<span class="rec-day-pill">1× por ${periodName}</span>`;
     return `
       <div class="rec-item">
-        <div class="rec-icon">${emoji}</div>
+        <div class="rec-icon">${esc(emoji)}</div>
         <div class="rec-info">
-          <div class="rec-name">${r.name}</div>
-          <div class="rec-meta">${catLabel} · ${freqLabel}</div>
+          <div class="rec-name">${esc(r.name)}</div>
+          <div class="rec-meta">${esc(catLabel)} · ${esc(freqLabel)}</div>
           <div class="rec-days">${days}</div>
         </div>
         <div class="rec-right">
           <span class="rec-amount">-${formatCOP(r.amount)}</span>
-          <button class="btn-del" onclick="deleteRecurring('${r.id}','${r.name.replace(/'/g,"\\'")}')">✕</button>
+          <button class="btn-del" data-del="rec" data-id="${esc(r.id)}">✕</button>
         </div>
       </div>`;
   }).join('');
@@ -705,7 +712,7 @@ function renderHistory() {
     return `
       <div class="history-item">
         <div>
-          <div style="font-size:13px;font-weight:500">${periodLabel(k, type)}</div>
+          <div style="font-size:13px;font-weight:500">${esc(periodLabel(k, type))}</div>
           <div style="font-size:10px;color:var(--textM)">${txns.length} movimientos · Gastos: ${formatCOP(exp)}</div>
         </div>
         <span class="badge ${cls}">${bal < 0 ? '-' : ''}${formatCOP(bal)}</span>
@@ -739,6 +746,39 @@ function closeModal(id) { document.getElementById(id).classList.remove('open'); 
 
 document.addEventListener('click', e => {
   if (e.target.classList.contains('modal-overlay')) e.target.classList.remove('open');
+});
+
+// ── Eventos (sin manejadores inline, compatible con CSP) ──
+
+const ACTIONS = {
+  handleLogout, openSalaryModal, switchView, setType, handleAdd,
+  handleAddRecurring, openNewGoalModal, confirmClearAll, closeModal,
+  handleSalary, handleNewGoal,
+  quickExpense: () => { switchView('add'); setType('expense'); },
+};
+const CHANGE_ACTIONS = { onPeriodChange, onRecFreqChange };
+
+// Los botones de borrar llevan solo el id; el nombre se toma de los datos cargados.
+const DELETE_HANDLERS = {
+  tx:   id => confirmDelete(id, transactions.find(t => String(t.id) === id)?.description ?? ''),
+  goal: id => confirmDeleteGoal(id, savingGoals.find(g => String(g.id) === id)?.name ?? ''),
+  rec:  id => deleteRecurring(id, recurringExpenses.find(r => String(r.id) === id)?.name ?? ''),
+};
+
+document.addEventListener('click', e => {
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    const fn = Object.hasOwn(DELETE_HANDLERS, del.dataset.del) && DELETE_HANDLERS[del.dataset.del];
+    if (fn) fn(del.dataset.id);
+    return;
+  }
+  const el = e.target.closest('[data-action]');
+  if (el && Object.hasOwn(ACTIONS, el.dataset.action)) ACTIONS[el.dataset.action](el.dataset.arg);
+});
+
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-change]');
+  if (el && Object.hasOwn(CHANGE_ACTIONS, el.dataset.change)) CHANGE_ACTIONS[el.dataset.change]();
 });
 
 // ── Arranque ──────────────────────────────────────────────
