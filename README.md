@@ -24,3 +24,8 @@ La página va a Google en la misma pestaña, recibe un `id_token` y lo pasa a Su
   - Un dominio nuevo hay que agregarlo aquí. Los previews de Vercel no permiten entrar.
 - **Supabase → Authentication → Sign In / Providers → Google**
   - El mismo ID de cliente y su secreto.
+
+## Seguridad
+
+Las cabeceras están en `vercel.json`. La CSP solo permite conectar con el proyecto de Supabase actual:
+si cambias de proyecto o de versión de supabase-js, actualízala ahí y en el `<meta>` de `index.html` y `auth.html`.
