@@ -19,7 +19,7 @@ La página usa Google Identity Services y pasa el token a Supabase (`signInWithI
 El ID de cliente (público) está en `js/auth.js`.
 
 - **Google Cloud → Google Auth Platform → Clientes → Orígenes autorizados de JavaScript**
-  - `https://miplataapp.vercel.app`, `http://localhost:3000` y `http://localhost`
+  - `https://app-miplata.vercel.app`, `http://localhost:3000` y `http://localhost`
   - Un dominio nuevo hay que agregarlo aquí. Los previews de Vercel no permiten entrar.
 - **Supabase → Authentication → Sign In / Providers → Google**
   - El mismo ID de cliente y su secreto.
