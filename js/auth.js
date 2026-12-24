@@ -1,18 +1,26 @@
 // js/auth.js
 
+// Al volver de Google, Supabase deja ?code=... (éxito) o ?error=... en la URL.
+// Se guarda antes de que getSession() procese y limpie la URL.
+const returnParams = new URLSearchParams(window.location.search);
+const hashParams   = new URLSearchParams(window.location.hash.slice(1));
+
 (async () => {
   const { data: { session } } = await _supabase.auth.getSession();
-  if (session) window.location.href = 'index.html';
-})();
+  if (session) { window.location.replace('index.html'); return; }
 
-function switchTab(tab) {
-  document.getElementById('form-login').style.display    = tab === 'login'    ? 'block' : 'none';
-  document.getElementById('form-register').style.display = tab === 'register' ? 'block' : 'none';
-  document.querySelectorAll('.tab').forEach((t, i) => {
-    t.classList.toggle('active', (i === 0 && tab === 'login') || (i === 1 && tab === 'register'));
-  });
-  clearMsg();
-}
+  const oauthError = returnParams.get('error') || hashParams.get('error');
+  if (oauthError || returnParams.has('code')) {
+    console.error('OAuth:', oauthError, returnParams.get('error_description') || hashParams.get('error_description'));
+    showMsg(
+      oauthError === 'access_denied'
+        ? 'Cancelaste el acceso con Google.'
+        : 'No se pudo entrar con Google. Inténtalo de nuevo.',
+      'error'
+    );
+    history.replaceState(null, '', window.location.pathname);
+  }
+})();
 
 function showMsg(text, type) {
   const el = document.getElementById('msg');
@@ -26,49 +34,30 @@ function clearMsg() {
   el.textContent = '';
 }
 
-function setLoading(btnId, loading) {
-  const btn = document.getElementById(btnId);
-  btn.disabled = loading;
-  btn.innerHTML = loading
-    ? '<span class="spinner"></span> Cargando...'
-    : btnId === 'btn-login' ? 'Entrar' : 'Crear cuenta';
+function setGoogleLoading(loading) {
+  document.getElementById('btn-google').disabled = loading;
+  document.getElementById('google-label').textContent = loading ? 'Abriendo Google...' : 'Continuar con Google';
 }
 
-async function handleLogin() {
-  const email = document.getElementById('login-email').value.trim();
-  const pass  = document.getElementById('login-pass').value;
-  if (!email || !pass) return showMsg('Completa todos los campos', 'error');
-  setLoading('btn-login', true); clearMsg();
-  const { error } = await _supabase.auth.signInWithPassword({ email, password: pass });
-  if (error) { showMsg('Correo o contraseña incorrectos', 'error'); setLoading('btn-login', false); }
-  else window.location.href = 'index.html';
-}
-
-async function handleRegister() {
-  const name   = document.getElementById('reg-name').value.trim();
-  const email  = document.getElementById('reg-email').value.trim();
-  const pass   = document.getElementById('reg-pass').value;
-  const period = document.getElementById('reg-period').value;
-  if (!name || !email || !pass) return showMsg('Completa todos los campos', 'error');
-  if (pass.length < 6) return showMsg('La contraseña debe tener mínimo 6 caracteres', 'error');
-  setLoading('btn-register', true); clearMsg();
-  const { error } = await _supabase.auth.signUp({
-    email, password: pass,
-    options: { data: { full_name: name, pay_period: period } }
+async function handleGoogle() {
+  setGoogleLoading(true); clearMsg();
+  const { error } = await _supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      // Funciona igual en local, previews y producción. Cada dominio debe estar
+      // en Supabase → Authentication → URL Configuration → Redirect URLs.
+      redirectTo: new URL('auth.html', window.location.href).href,
+    },
   });
-  if (error) { showMsg(error.message || 'Error al registrarse', 'error'); setLoading('btn-register', false); }
-  else { showMsg('¡Cuenta creada! Revisa tu correo para confirmar.', 'success'); setLoading('btn-register', false); }
+  if (error) { showMsg('No se pudo abrir Google. Inténtalo de nuevo.', 'error'); setGoogleLoading(false); }
 }
 
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter') return;
-  const loginVisible = document.getElementById('form-login').style.display !== 'none';
-  if (loginVisible) handleLogin(); else handleRegister();
-});
+// Si se vuelve con el botón "atrás" desde Google, el botón no debe quedar bloqueado
+window.addEventListener('pageshow', (e) => { if (e.persisted) setGoogleLoading(false); });
 
 // Eventos (sin manejadores inline, compatible con CSP)
-const AUTH_ACTIONS = { switchTab, togglePassword, handleLogin, handleRegister };
+const AUTH_ACTIONS = { handleGoogle };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
-  if (el && Object.hasOwn(AUTH_ACTIONS, el.dataset.action)) AUTH_ACTIONS[el.dataset.action](el.dataset.arg, el);
+  if (el && Object.hasOwn(AUTH_ACTIONS, el.dataset.action)) AUTH_ACTIONS[el.dataset.action]();
 });

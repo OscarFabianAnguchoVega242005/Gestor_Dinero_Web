@@ -508,7 +508,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">¿Cada cuánto recibes tu sueldo?</div>
-            <div class="setting-sub">Definido al momento de registrarse</div>
+            <div class="setting-sub">Definido al crear la cuenta</div>
           </div>
           <div class="period-badge" id="period-badge">—</div>
         </div>
@@ -566,6 +566,24 @@
       <div class="modal-actions">
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-new-goal">Cancelar</button>
         <button class="btn-confirm-blue" data-action="handleNewGoal">Crear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Período de sueldo (primera vez con Google; no se cierra tocando fuera) -->
+  <div class="modal-overlay" id="modal-period" data-locked>
+    <div class="modal">
+      <h3>👋 ¡Bienvenido a MiPlata!</h3>
+      <p>¿Cada cuánto recibes tu sueldo? Así agrupamos tus movimientos.</p>
+      <div class="form-group">
+        <select class="full" id="first-period" title="Período de sueldo">
+          <option value="weekly">Semanal</option>
+          <option value="biweekly">Quincenal</option>
+          <option value="monthly">Mensual</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-confirm-blue" id="btn-first-period">Continuar</button>
       </div>
     </div>
   </div>

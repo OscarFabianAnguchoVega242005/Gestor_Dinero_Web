@@ -33,6 +33,13 @@ async function init() {
       loadRecurring(),
     ]);
 
+    // Con Google no hay formulario de registro: el período se pregunta la primera vez.
+    // Si ya hay movimientos se conserva el valor por defecto con el que se agruparon.
+    if (!currentUser.user_metadata?.pay_period && !transactions.length) {
+      await askPayPeriod();
+      renderPeriodBadge();
+    }
+
     selectedKey = getCurrentPeriodKey();
 
     try { await applyRecurring(); } catch(e) { console.warn('applyRecurring:', e); }
@@ -48,6 +55,23 @@ async function init() {
   }
 }
 
+function askPayPeriod() {
+  return new Promise(resolve => {
+    const btn = document.getElementById('btn-first-period');
+    btn.onclick = async () => {
+      const pay_period = document.getElementById('first-period').value;
+      btn.disabled = true;
+      const { error } = await _supabase.auth.updateUser({ data: { pay_period } });
+      btn.disabled = false;
+      if (error) { showToast('No se pudo guardar, inténtalo de nuevo', 'var(--red)'); return; }
+      userProfile.pay_period = pay_period;
+      closeModal('modal-period');
+      resolve();
+    };
+    openModal('modal-period');
+  });
+}
+
 async function handleLogout() {
   await _supabase.auth.signOut();
   window.location.href = 'auth.html';
@@ -57,13 +81,19 @@ async function handleLogout() {
 
 function getPeriodType() { return userProfile.pay_period || 'weekly'; }
 
+// Fecha local YYYY-MM-DD. toISOString() usa UTC y en Colombia (UTC-5)
+// adelanta un día a partir de las 7 p. m.
+function localISODate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function getPeriodKey(date, type) {
   const d = new Date(date);
   if (type === 'weekly') {
     const wd   = d.getDay();
     const diff = d.getDate() - wd + (wd === 0 ? -6 : 1);
     const mon  = new Date(d); mon.setDate(diff);
-    return mon.toISOString().split('T')[0];
+    return localISODate(mon);
   }
   if (type === 'biweekly') {
     const y    = d.getFullYear();
@@ -76,7 +106,7 @@ function getPeriodKey(date, type) {
     const m = String(d.getMonth() + 1).padStart(2, '0');
     return `${y}-${m}-01`;
   }
-  return d.toISOString().split('T')[0];
+  return localISODate(d);
 }
 
 function getCurrentPeriodKey() { return getPeriodKey(new Date(), getPeriodType()); }
@@ -745,7 +775,7 @@ function openModal(id)  { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
 document.addEventListener('click', e => {
-  if (e.target.classList.contains('modal-overlay')) e.target.classList.remove('open');
+  if (e.target.classList.contains('modal-overlay') && !('locked' in e.target.dataset)) e.target.classList.remove('open');
 });
 
 // ── Eventos (sin manejadores inline, compatible con CSP) ──
