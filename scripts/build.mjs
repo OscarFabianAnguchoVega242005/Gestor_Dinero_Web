@@ -7,7 +7,7 @@ const { SUPABASE_URL, SUPABASE_KEY } = process.env;
 
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist/js', { recursive: true });
-for (const f of ['index.html', 'auth.html', 'gestor_dinero_icon.png', 'js/app.js', 'js/auth.js', 'js/auth-ui.js']) {
+for (const f of ['index.html', 'auth.html', 'privacidad.html', 'terminos.html', 'legal.css', 'gestor_dinero_icon.png', 'js/app.js', 'js/auth.js', 'js/auth-ui.js']) {
   cpSync(f, `dist/${f}`);
 }
 

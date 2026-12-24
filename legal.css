@@ -1,0 +1,13 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'DM Sans', sans-serif; background: #0d0d14; color: #d6d4e0; line-height: 1.65; padding: 32px 20px 56px; }
+main { max-width: 680px; margin: 0 auto; }
+.logo { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 20px; text-decoration: none; }
+h1 { font-size: 28px; line-height: 1.25; color: #f0eff5; margin-top: 28px; }
+h2 { font-size: 18px; color: #f0eff5; margin: 32px 0 8px; }
+p { margin-bottom: 12px; }
+.date { font-size: 13px; color: #9a98a8; margin: 6px 0 24px; }
+ul { padding-left: 20px; margin-bottom: 12px; }
+li { margin-bottom: 8px; }
+strong { color: #f0eff5; }
+a { color: #c084fc; overflow-wrap: anywhere; }
+footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid #2a2a45; font-size: 14px; }
