@@ -7,6 +7,8 @@ Control financiero personal. HTML, CSS y JavaScript sin framework, con Supabase 
 1. Copia `js/config.example.js` como `js/config.js` y pon la URL y la clave *publishable* de Supabase.
 2. Sirve la carpeta en un puerto fijo: `npx http-server -p 3000` y abre `http://localhost:3000`.
 
+Pruebas de fechas, períodos y gastos recurrentes: `npm test`.
+
 ## Vercel
 
 1. Importa el repositorio. `vercel.json` ya define el build y la carpeta `dist`.

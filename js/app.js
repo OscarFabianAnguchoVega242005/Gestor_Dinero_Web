@@ -1,6 +1,8 @@
 // js/app.js
+// Las fechas, los períodos y la lógica de recurrentes están en periods.js
 
-const DAYS = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const MAX_AMOUNT     = 2000000000; // la columna amount es integer
+const CARRY_CATEGORY = '💰 Saldo anterior';
 
 let currentUser       = null;
 let userProfile       = {};
@@ -9,62 +11,61 @@ let savingGoals       = [];
 let recurringExpenses = [];
 let selectedKey       = '';
 let currentType       = 'expense';
-let pendingAction     = null;
+let editingRecId      = null;
+let lastSeenDay       = localISODate(new Date());
 
 // ── Inicialización ────────────────────────────────────────
 
 async function init() {
   try {
     const { data: { session } } = await _supabase.auth.getSession();
-    if (!session) { window.location.href = 'auth.html'; return; }
+    if (!session) { window.location.replace('auth.html'); return; }
 
     currentUser = session.user;
     userProfile = {
       full_name:  currentUser.user_metadata?.full_name || currentUser.email,
       pay_period: currentUser.user_metadata?.pay_period || 'weekly',
     };
-
     document.getElementById('user-name').textContent = userProfile.full_name;
-    renderPeriodBadge();
 
-    await Promise.all([
-      loadTransactions(),
-      loadSavingGoals(),
-      loadRecurring(),
-    ]);
+    await Promise.all([loadTransactions(), loadSavingGoals(), loadRecurring()]);
 
     // Con Google no hay formulario de registro: el período se pregunta la primera vez.
     // Si ya hay movimientos se conserva el valor por defecto con el que se agruparon.
-    if (!currentUser.user_metadata?.pay_period && !transactions.length) {
-      await askPayPeriod();
-      renderPeriodBadge();
-    }
+    if (!currentUser.user_metadata?.pay_period && !transactions.length) await askPayPeriod();
 
     selectedKey = getCurrentPeriodKey();
+    try { await applyRecurring(); } catch (e) { console.warn('applyRecurring:', e); }
 
-    try { await applyRecurring(); } catch(e) { console.warn('applyRecurring:', e); }
-
-    buildPeriodSelector();
+    buildPayPeriodUI();
     buildSavingGoalSelect();
+    resetRecurringForm();
+    setDefaultDate();
     renderAll();
-    setDefaultDay();
-    renderRecurringList();
-
-  } catch(err) {
+    document.getElementById('load-state').hidden = true;
+    document.getElementById('app-main').hidden = false;
+  } catch (err) {
     console.error('init error:', err);
+    document.getElementById('load-text').textContent = 'No se pudieron cargar tus datos. Revisa tu conexión.';
+    document.getElementById('load-retry').hidden = false;
   }
+}
+
+async function savePayPeriod(pay_period) {
+  const { error } = await _supabase.auth.updateUser({ data: { pay_period } });
+  if (error) { showToast('No se pudo guardar, inténtalo de nuevo', 'var(--red)'); return false; }
+  userProfile.pay_period = pay_period;
+  return true;
 }
 
 function askPayPeriod() {
   return new Promise(resolve => {
     const btn = document.getElementById('btn-first-period');
     btn.onclick = async () => {
-      const pay_period = document.getElementById('first-period').value;
       btn.disabled = true;
-      const { error } = await _supabase.auth.updateUser({ data: { pay_period } });
+      const saved = await savePayPeriod(document.getElementById('first-period').value);
       btn.disabled = false;
-      if (error) { showToast('No se pudo guardar, inténtalo de nuevo', 'var(--red)'); return; }
-      userProfile.pay_period = pay_period;
+      if (!saved) return;
       closeModal('modal-period');
       resolve();
     };
@@ -73,75 +74,44 @@ function askPayPeriod() {
 }
 
 async function handleLogout() {
-  await _supabase.auth.signOut();
-  window.location.href = 'auth.html';
+  const { error } = await _supabase.auth.signOut();
+  if (error) await _supabase.auth.signOut({ scope: 'local' }); // sin conexión, al menos en este equipo
+  window.location.replace('auth.html');
 }
+
+// Sesión cerrada en otra pestaña o vencida
+_supabase.auth.onAuthStateChange(event => {
+  if (event === 'SIGNED_OUT') window.location.replace('auth.html');
+});
+
+// Si la app queda abierta de un día para otro, se pone al día al volver a ella
+document.addEventListener('visibilitychange', async () => {
+  const today = localISODate(new Date());
+  if (document.hidden || !currentUser || today === lastSeenDay) return;
+  lastSeenDay = today;
+  selectedKey = getCurrentPeriodKey();
+  setDefaultDate();
+  try { await applyRecurring(); } catch (e) { console.warn('applyRecurring:', e); }
+  renderAll();
+});
 
 // ── Períodos ──────────────────────────────────────────────
 
-function getPeriodType() { return userProfile.pay_period || 'weekly'; }
-
-// Fecha local YYYY-MM-DD. toISOString() usa UTC y en Colombia (UTC-5)
-// adelanta un día a partir de las 7 p. m.
-function localISODate(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function getPeriodKey(date, type) {
-  const d = new Date(date);
-  if (type === 'weekly') {
-    const wd   = d.getDay();
-    const diff = d.getDate() - wd + (wd === 0 ? -6 : 1);
-    const mon  = new Date(d); mon.setDate(diff);
-    return localISODate(mon);
-  }
-  if (type === 'biweekly') {
-    const y    = d.getFullYear();
-    const m    = String(d.getMonth() + 1).padStart(2, '0');
-    const half = d.getDate() <= 15 ? '01' : '16';
-    return `${y}-${m}-${half}`;
-  }
-  if (type === 'monthly') {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    return `${y}-${m}-01`;
-  }
-  return localISODate(d);
-}
-
+function getPeriodType()       { return userProfile.pay_period || 'weekly'; }
 function getCurrentPeriodKey() { return getPeriodKey(new Date(), getPeriodType()); }
+function labelFor(key)         { return periodLabel(key, getPeriodType(), getCurrentPeriodKey()); }
 
-function periodLabel(key, type) {
-  const current = getCurrentPeriodKey();
-  if (type === 'weekly')   return key === current ? 'Esta semana ✦' : `Semana del ${key}`;
-  if (type === 'biweekly') {
-    const [y, m, d] = key.split('-');
-    const half = d === '01' ? '1ra quincena' : '2da quincena';
-    return key === current ? `${half} (actual) ✦` : `${half} ${m}/${y}`;
-  }
-  if (type === 'monthly') {
-    const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-    const [y, m] = key.split('-');
-    const label  = `${months[parseInt(m)-1]} ${y}`;
-    return key === current ? `${label} ✦` : label;
-  }
-  return key;
+function periodKeys() {
+  return [...new Set([getCurrentPeriodKey(), ...transactions.map(t => t.period_key)])].sort().reverse();
 }
 
 function buildPeriodSelector() {
-  const type    = getPeriodType();
-  const allKeys = [...new Set(transactions.map(t => t.period_key))].sort().reverse();
-  const current = getCurrentPeriodKey();
-  if (!allKeys.includes(current)) allKeys.unshift(current);
+  const keys = periodKeys();
+  if (!keys.includes(selectedKey)) selectedKey = getCurrentPeriodKey();
 
   const sel = document.getElementById('period-select');
-  sel.innerHTML = allKeys.map(k =>
-    `<option value="${esc(k)}">${esc(periodLabel(k, type))}</option>`
-  ).join('');
+  sel.innerHTML = keys.map(k => `<option value="${esc(k)}">${esc(labelFor(k))}</option>`).join('');
   sel.value = selectedKey;
-
-  const labelMap = { weekly:'Semana:', biweekly:'Quincena:', monthly:'Mes:' };
-  document.getElementById('period-label').textContent = labelMap[type] || 'Período:';
 }
 
 function onPeriodChange() {
@@ -149,40 +119,85 @@ function onPeriodChange() {
   renderAll();
 }
 
+function openPeriod(key) {
+  selectedKey = key;
+  switchView('home');
+  window.scrollTo(0, 0);
+}
+
+// Textos y opciones que dependen de cada cuánto se recibe el sueldo
+function buildPayPeriodUI() {
+  const type = getPeriodType();
+  document.getElementById('period-type').value = type;
+  document.getElementById('period-label').textContent =
+    { weekly: 'Semana:', biweekly: 'Quincena:', monthly: 'Mes:' }[type];
+  document.getElementById('history-title').textContent =
+    { weekly: '📊 Historial semanal', biweekly: '📊 Historial quincenal', monthly: '📊 Historial mensual' }[type];
+}
+
+async function onPayPeriodChange() {
+  const sel = document.getElementById('period-type');
+  sel.disabled = true;
+  const saved = await savePayPeriod(sel.value);
+  sel.disabled = false;
+  if (!saved) { sel.value = getPeriodType(); return; }
+
+  setTransactions(transactions); // se reagrupan según su fecha
+  selectedKey = getCurrentPeriodKey();
+  buildPayPeriodUI();
+  resetRecurringForm();
+  renderAll();
+  showToast('✅ Período actualizado', 'var(--green)');
+}
+
 // ── Cargar datos ──────────────────────────────────────────
 
-async function loadTransactions() {
-  const { data, error } = await _supabase
-    .from('transactions')
-    .select('*')
-    .eq('user_id', currentUser.id)
-    .order('created_at', { ascending: false });
-  if (error) { console.error('loadTransactions:', error); return; }
-  transactions = data || [];
+// Supabase devuelve máximo 1000 filas por consulta: se piden por páginas
+async function fetchAll(table, ascending) {
+  const PAGE = 1000;
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await _supabase
+      .from(table)
+      .select('*')
+      .eq('user_id', currentUser.id)
+      .order('created_at', { ascending })
+      .order('id')
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < PAGE) return rows;
+  }
 }
 
-async function loadSavingGoals() {
-  const { data, error } = await _supabase
-    .from('saving_goals')
-    .select('*')
-    .eq('user_id', currentUser.id)
-    .order('created_at', { ascending: true });
-  if (error) { console.error('loadSavingGoals:', error); return; }
-  savingGoals = data || [];
+async function loadTransactions() { setTransactions(await fetchAll('transactions', false)); }
+async function loadSavingGoals()  { savingGoals = await fetchAll('saving_goals', true); }
+async function loadRecurring()    { recurringExpenses = await fetchAll('recurring_expenses', true); }
+
+// created_at es la fecha del movimiento. El período se calcula de ella, así se
+// puede cambiar entre semanal, quincenal y mensual sin perder la agrupación.
+function setTransactions(rows) {
+  const type = getPeriodType();
+  rows.forEach(t => { if (t.created_at) t.period_key = getPeriodKey(new Date(t.created_at), type); });
+  transactions = rows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 
-async function loadRecurring() {
-  const { data, error } = await _supabase
-    .from('recurring_expenses')
-    .select('*')
-    .eq('user_id', currentUser.id)
-    .order('created_at', { ascending: true });
-  if (error) { console.error('loadRecurring:', error); return; }
-  recurringExpenses = data || [];
-}
+function addTransactions(rows) { setTransactions([...transactions, ...rows]); }
 
-function periodTxns(key) {
-  return transactions.filter(t => t.period_key === key);
+function periodTxns(key) { return transactions.filter(t => t.period_key === key); }
+
+// Un movimiento de hoy lleva la hora actual; los de otro día, el mediodía
+function buildMovement(fields, isoDate = localISODate(new Date())) {
+  const date = isoDate === localISODate(new Date()) ? new Date() : parseISODate(isoDate);
+  return {
+    user_id:      currentUser.id,
+    goal_id:      null,
+    recurring_id: null,
+    ...fields,
+    week_day:     weekDayName(date),
+    period_key:   getPeriodKey(date, getPeriodType()),
+    created_at:   date.toISOString(),
+  };
 }
 
 // ── Formateo ──────────────────────────────────────────────
@@ -194,29 +209,59 @@ function esc(v) {
   }[c]));
 }
 
-function formatCOP(n) {
-  const abs = Math.abs(n);
-  if (abs >= 1000000) return `$${(abs/1000000).toFixed(1)}M`;
-  if (abs >= 1000)    return '$' + abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return '$' + abs;
+function formatCOP(n) { return '$' + Math.abs(n).toLocaleString('es-CO'); }
+function formatSigned(n) { return (n < 0 ? '-' : '') + formatCOP(n); }
+
+// Corto, para las barras
+function formatShort(n) {
+  if (n >= 1000000) return `$${(n / 1000000).toFixed(1).replace('.0', '').replace('.', ',')}M`;
+  if (n >= 10000)   return `$${Math.round(n / 1000)}k`;
+  if (n >= 1000)    return `$${(n / 1000).toFixed(1).replace('.0', '').replace('.', ',')}k`;
+  return '$' + n;
 }
 
-function todayDayIndex() {
-  const wd = new Date().getDay();
-  return wd === 0 ? 6 : wd - 1;
+// Los montos se escriben con puntos de miles: 50.000 son cincuenta mil, no 50
+function readMoney(id) {
+  const n = Number(document.getElementById(id).value.replace(/\D/g, ''));
+  if (!n)             { showToast('Ingresa un monto válido', 'var(--red)'); return null; }
+  if (n > MAX_AMOUNT) { showToast(`El monto máximo es ${formatCOP(MAX_AMOUNT)}`, 'var(--red)'); return null; }
+  return n;
 }
 
+function formatMoneyInput(input, pasted) {
+  let text = input.value;
+  const digitsAfterCaret = text.slice(input.selectionStart).replace(/\D/g, '').length;
+  if (pasted) text = text.replace(/[.,]\d{1,2}$/, ''); // centavos: 50.000,00
+  const digits = text.replace(/\D/g, '').slice(0, 10);
+  input.value = digits ? Number(digits).toLocaleString('es-CO') : '';
+  let caret = input.value.length;
+  for (let left = digitsAfterCaret; left > 0 && caret > 0; caret--) if (/\d/.test(input.value[caret - 1])) left--;
+  input.setSelectionRange(caret, caret);
+}
+
+function todayDayIndex() { return DAYS.indexOf(weekDayName(new Date())); }
+
+function movementDate(t) {
+  if (!t.created_at) return t.week_day;
+  const date = new Date(t.created_at);
+  // En datos antiguos el día elegido puede no coincidir con el de registro
+  return weekDayName(date) === t.week_day ? `${t.week_day} ${shortDate(date)}` : t.week_day;
+}
+
+let toastTimer;
 function showToast(msg, color) {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.style.color = color || 'var(--textP)';
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2500);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
 }
 
 // ── Render principal ──────────────────────────────────────
 
 function renderAll() {
+  buildPeriodSelector();
   const txns    = periodTxns(selectedKey);
   const income  = txns.filter(t => t.type === 'income') .reduce((s,t) => s + t.amount, 0);
   const expense = txns.filter(t => t.type === 'expense').reduce((s,t) => s + t.amount, 0);
@@ -225,13 +270,13 @@ function renderAll() {
   const spendPct = income === 0 ? 0 : Math.min(100, Math.round(((expense + saved) / income) * 100));
 
   const balEl = document.getElementById('balance-amount');
-  balEl.textContent = (balance < 0 ? '-' : '') + formatCOP(balance);
+  balEl.textContent = formatSigned(balance);
   balEl.className   = `balance-amount ${balance >= 0 ? 'positive' : 'negative'}`;
 
   document.getElementById('stat-income').textContent   = formatCOP(income);
   document.getElementById('stat-expenses').textContent = formatCOP(expense);
   document.getElementById('stat-saved').textContent    = formatCOP(saved);
-  document.getElementById('stat-pct').textContent      = spendPct + '%';
+  document.getElementById('stat-pct').textContent      = income ? spendPct + '%' : '—';
 
   const pw = document.getElementById('progress-wrap');
   if (income > 0) {
@@ -246,13 +291,57 @@ function renderAll() {
     pw.style.display = 'none';
   }
 
-  document.getElementById('money-alert').classList.toggle('show', balance < 0 && selectedKey === getCurrentPeriodKey());
+  const isCurrent = selectedKey === getCurrentPeriodKey();
+  document.getElementById('money-alert').classList.toggle('show', balance < 0 && isCurrent);
+  renderCarryOver(isCurrent);
+  renderPending(isCurrent, balance);
 
   renderDayBars(txns);
   renderCategories(txns, expense);
   renderTxList(txns);
   renderSavings();
   renderHistory();
+  renderRecurringList();
+}
+
+// Lo que sobró en el período anterior se puede sumar a este, una sola vez
+function carryOverAmount() {
+  const currentKey = getCurrentPeriodKey();
+  if (periodTxns(currentKey).some(t => t.category === CARRY_CATEGORY)) return 0;
+  const previousKey = getPeriodKey(addDays(parseISODate(currentKey), -1), getPeriodType());
+  return Math.max(0, balanceOf(previousKey));
+}
+
+function renderCarryOver(isCurrent) {
+  const amount = isCurrent ? carryOverAmount() : 0;
+  const btn    = document.getElementById('carry-over');
+  btn.classList.toggle('show', amount > 0);
+  const previous = { weekly: 'la semana pasada', biweekly: 'la quincena pasada', monthly: 'el mes pasado' }[getPeriodType()];
+  btn.textContent = `Te sobraron ${formatCOP(amount)} de ${previous}. Sumarlos ➕`;
+}
+
+async function handleCarryOver() {
+  const amount = carryOverAmount();
+  if (!amount) return;
+  await saveMovement([buildMovement({
+    type: 'income', amount, description: 'Saldo del período anterior', category: CARRY_CATEGORY,
+  })]);
+}
+
+// Gastos de la lista que todavía no llegan en este período
+function pendingRecurring() {
+  const today = parseISODate(localISODate(new Date()));
+  const type  = getPeriodType();
+  const { end } = periodRange(getCurrentPeriodKey(), type);
+  return recurringExpenses.reduce((sum, r) =>
+    sum + r.amount * planRecurring(r, addDays(today, 1), end, transactions, type).length, 0);
+}
+
+function renderPending(isCurrent, balance) {
+  const pending = isCurrent ? pendingRecurring() : 0;
+  const el = document.getElementById('pending-info');
+  el.hidden = !pending;
+  el.textContent = `📋 Faltan ${formatCOP(pending)} en gastos de tu lista. Después te quedarían ${formatSigned(balance - pending)}.`;
 }
 
 function renderDayBars(txns) {
@@ -274,7 +363,7 @@ function renderDayBars(txns) {
     const cls     = isToday ? 'today' : val > 0 ? 'has-value' : '';
     return `
       <div class="day-col">
-        <div class="day-amount" style="color:${isToday ? 'var(--purpleP)' : 'var(--textM)'}">${val > 0 ? formatCOP(val) : ''}</div>
+        <div class="day-amount" style="color:${isToday ? 'var(--purpleP)' : 'var(--textM)'}">${val > 0 ? formatShort(val) : ''}</div>
         <div class="day-bar ${cls}" style="height:${barH}px"></div>
         <div class="day-name ${isToday ? 'today' : ''}">${d.substring(0, 2)}</div>
       </div>`;
@@ -314,8 +403,8 @@ function renderTxList(txns) {
     const goalName = isSaving && t.goal_id
       ? (savingGoals.find(g => g.id === t.goal_id)?.name || '') : '';
     const meta = goalName
-      ? `${t.week_day} · ${goalName}`
-      : `${t.week_day} · ${t.category.split(' ').slice(1).join(' ')}`;
+      ? `${movementDate(t)} · ${goalName}`
+      : `${movementDate(t)} · ${t.category.split(' ').slice(1).join(' ')}`;
     const recTag = t.recurring_id
       ? ' <span style="font-size:9px;color:var(--orange);font-weight:600">🔄</span>' : '';
     return `
@@ -327,7 +416,7 @@ function renderTxList(txns) {
         </div>
         <div class="tx-right">
           <span class="tx-amount ${cls}">${sign}${formatCOP(t.amount)}</span>
-          <button class="btn-del" data-del="tx" data-id="${esc(t.id)}">✕</button>
+          <button class="btn-del" data-del="tx" data-id="${esc(t.id)}" aria-label="Eliminar movimiento">✕</button>
         </div>
       </div>`;
   }).join('');
@@ -358,10 +447,11 @@ function renderSavings() {
       const count = transactions.filter(t => t.type === 'saving' && t.goal_id === g.id).length;
       return `
         <div class="saving-card">
-          <button class="saving-card-del" data-del="goal" data-id="${esc(g.id)}">✕</button>
+          <button class="saving-card-del" data-del="goal" data-id="${esc(g.id)}" aria-label="Eliminar meta">✕</button>
           <div class="saving-card-name">${esc(g.name)}</div>
           <div class="saving-card-amount">${formatCOP(total)}</div>
           <div class="saving-card-count">${count} depósito${count !== 1 ? 's' : ''}</div>
+          <button class="saving-card-add" data-action="saveToGoal" data-arg="${esc(g.id)}">+ Ahorrar</button>
         </div>`;
     }).join('');
   }
@@ -378,11 +468,11 @@ function renderSavings() {
           <div class="tx-icon saving">🏦</div>
           <div class="tx-info">
             <div class="tx-desc">${esc(t.description)}</div>
-            <div class="tx-meta">${esc(goalName)} · ${esc(t.week_day)}</div>
+            <div class="tx-meta">${esc(goalName)} · ${esc(movementDate(t))}</div>
           </div>
           <div class="tx-right">
-            <span class="tx-amount saving">-${formatCOP(t.amount)}</span>
-            <button class="btn-del" data-del="tx" data-id="${esc(t.id)}">✕</button>
+            <span class="tx-amount saving">+${formatCOP(t.amount)}</span>
+            <button class="btn-del" data-del="tx" data-id="${esc(t.id)}" aria-label="Eliminar movimiento">✕</button>
           </div>
         </div>`;
     }).join('');
@@ -398,36 +488,61 @@ function buildSavingGoalSelect() {
 function openNewGoalModal() {
   document.getElementById('goal-name').value = '';
   openModal('modal-new-goal');
+  document.getElementById('goal-name').focus();
+}
+
+function saveToGoal(id) {
+  switchView('add');
+  setType('saving');
+  document.getElementById('add-saving-goal').value = id;
+  document.getElementById('add-amount').focus();
 }
 
 async function handleNewGoal() {
   const name = document.getElementById('goal-name').value.trim();
   if (!name) return showToast('Ingresa un nombre', 'var(--red)');
-  closeModal('modal-new-goal');
   const { data, error } = await _supabase.from('saving_goals').insert([{
     user_id: currentUser.id, name
   }]).select().single();
-  if (error) { showToast('Error al crear', 'var(--red)'); return; }
+  if (error) { showToast('Error al crear la meta', 'var(--red)'); return; }
+  closeModal('modal-new-goal');
   savingGoals.push(data);
   buildSavingGoalSelect();
   renderSavings();
   showToast('✅ Meta creada', 'var(--blue)');
 }
 
-function confirmDeleteGoal(id, name) {
-  document.getElementById('modal-title').textContent = 'Eliminar meta';
-  document.getElementById('modal-msg').textContent   = `¿Borrar "${name}" y todos sus depósitos?`;
+// Pide confirmación y ejecuta los borrados en orden. Si alguno falla, se recarga
+// todo para mostrar lo que de verdad quedó guardado.
+function confirmAction(title, message, doneMessage, buildDeletes) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-msg').textContent   = message;
   document.getElementById('modal-ok').onclick = async () => {
     closeModal('modal-confirm');
-    await _supabase.from('transactions').delete().eq('goal_id', id);
-    await _supabase.from('saving_goals').delete().eq('id', id);
-    savingGoals  = savingGoals.filter(g => g.id !== id);
-    transactions = transactions.filter(t => t.goal_id !== id);
+    let failed = false;
+    for (const query of buildDeletes()) {
+      const { error } = await query;
+      if (error) { console.error('delete:', error); failed = true; break; }
+    }
+    try {
+      await Promise.all([loadTransactions(), loadSavingGoals(), loadRecurring()]);
+    } catch (e) { console.error('reload:', e); failed = true; }
+    if (editingRecId && !recurringExpenses.some(r => r.id === editingRecId)) resetRecurringForm();
     buildSavingGoalSelect();
     renderAll();
-    showToast('🗑️ Meta eliminada');
+    showToast(failed ? 'No se pudo completar, inténtalo de nuevo' : doneMessage, failed ? 'var(--red)' : undefined);
   };
   openModal('modal-confirm');
+}
+
+function confirmDeleteGoal(id, name) {
+  const total = transactions.filter(t => t.goal_id === id).reduce((s, t) => s + t.amount, 0);
+  confirmAction('Eliminar meta',
+    `¿Borrar "${name}" y todos sus depósitos?` + (total ? ` Los ${formatCOP(total)} volverán a tu balance.` : ''),
+    '🗑️ Meta eliminada', () => [
+      _supabase.from('transactions').delete().eq('goal_id', id),
+      _supabase.from('saving_goals').delete().eq('id', id),
+    ]);
 }
 
 // ── Agregar sueldo ────────────────────────────────────────
@@ -436,30 +551,16 @@ function openSalaryModal() {
   document.getElementById('salary-amount').value = '';
   document.getElementById('salary-desc').value   = '';
   openModal('modal-salary');
+  document.getElementById('salary-amount').focus();
 }
 
 async function handleSalary() {
-  const amount = parseInt(document.getElementById('salary-amount').value);
-  const desc   = document.getElementById('salary-desc').value.trim() || 'Sueldo';
-  if (isNaN(amount) || amount <= 0) return showToast('Ingresa una cantidad válida', 'var(--red)');
-  closeModal('modal-salary');
-  const { data, error } = await _supabase.from('transactions').insert([{
-    user_id:      currentUser.id,
-    type:         'income',
-    amount,
-    description:  desc,
-    category:     '💵 Sueldo',
-    week_day:     DAYS[todayDayIndex()],
-    period_key:   getCurrentPeriodKey(),
-    goal_id:      null,
-    recurring_id: null,
-  }]).select().single();
-  if (error) { showToast('Error al guardar', 'var(--red)'); return; }
-  transactions.unshift(data);
-  selectedKey = getCurrentPeriodKey();
-  buildPeriodSelector();
-  renderAll();
-  showToast('✅ Sueldo registrado', 'var(--green)');
+  const amount = readMoney('salary-amount');
+  if (!amount) return;
+  const description = document.getElementById('salary-desc').value.trim() || 'Sueldo';
+  if (await saveMovement([buildMovement({ type: 'income', amount, description, category: '💵 Sueldo' })])) {
+    closeModal('modal-salary');
+  }
 }
 
 // ── Agregar transacción manual ────────────────────────────
@@ -472,79 +573,61 @@ function setType(type) {
   });
   document.getElementById('cat-group').style.display    = type === 'expense' ? 'block' : 'none';
   document.getElementById('saving-group').style.display = type === 'saving'  ? 'block' : 'none';
-  document.getElementById('day-group').style.display    = 'block';
   const btn = document.getElementById('btn-submit');
   btn.className   = `btn-submit ${type}`;
   btn.textContent = { expense:'Registrar gasto', income:'Registrar ingreso', saving:'Registrar ahorro' }[type];
 }
 
-function setDefaultDay() {
-  document.getElementById('add-day').value = DAYS[todayDayIndex()];
+function setDefaultDate() {
+  const input = document.getElementById('add-date');
+  input.max = input.value = localISODate(new Date());
 }
 
 async function handleAdd() {
-  const amountRaw = document.getElementById('add-amount').value.trim();
-  const desc      = document.getElementById('add-desc').value.trim();
-  const weekDay   = document.getElementById('add-day').value;
-  const amount    = parseInt(amountRaw);
+  const amount = readMoney('add-amount');
+  if (!amount) return;
+  const date = document.getElementById('add-date').value;
+  if (!date || date > localISODate(new Date()) || date < '2000-01-01')
+    return showToast('Elige una fecha de hoy o anterior', 'var(--red)');
 
-  if (!amountRaw || isNaN(amount) || amount <= 0)
-    return showToast('Ingresa un monto válido', 'var(--red)');
-
-  let category = '💸 Otro';
+  let category = '💰 Ingreso';
   let goalId   = null;
-  if (currentType === 'expense')      category = document.getElementById('add-category').value;
-  else if (currentType === 'income')  category = '💰 Ingreso';
-  else if (currentType === 'saving') {
+  if (currentType === 'expense') category = document.getElementById('add-category').value;
+  if (currentType === 'saving') {
     category = '🏦 Ahorro';
     goalId   = document.getElementById('add-saving-goal').value || null;
   }
 
-  const movement = {
-    user_id:      currentUser.id,
-    type:         currentType,
+  const movement = buildMovement({
+    type:        currentType,
     amount,
-    description:  desc || { expense:'Gasto', income:'Ingreso', saving:'Ahorro' }[currentType],
+    description: document.getElementById('add-desc').value.trim()
+      || { expense: 'Gasto', income: 'Ingreso', saving: 'Ahorro' }[currentType],
     category,
-    week_day:     weekDay,
-    period_key:   getCurrentPeriodKey(),
-    goal_id:      goalId,
-    recurring_id: null,
-  };
+    goal_id:     goalId,
+  }, date);
 
   // No alcanza: se pregunta antes de dejar el balance en negativo
-  if (currentType !== 'income' && amount > currentBalance()) { openMoneyModal(movement); return; }
+  if (currentType !== 'income' && amount > balanceOf(movement.period_key)) { openMoneyModal(movement); return; }
   await saveMovement([movement]);
 }
 
 // Guarda uno o más movimientos juntos: o entran todos o ninguno.
 async function saveMovement(rows) {
-  const type = rows[rows.length - 1].type;
-  const btn  = document.getElementById('btn-submit');
-  btn.innerHTML = '<span class="spinner"></span>';
-  btn.disabled  = true;
-
+  const { type, period_key } = rows[rows.length - 1];
   const { data, error } = await _supabase.from('transactions').insert(rows).select();
+  if (error) { console.error('saveMovement:', error); showToast('Error al guardar', 'var(--red)'); return false; }
 
-  btn.disabled = false;
-  setType(currentType);
-
-  if (error) { showToast('Error al guardar', 'var(--red)'); return false; }
-
-  transactions.unshift(...[...data].reverse());
+  addTransactions(data);
   document.getElementById('add-amount').value = '';
   document.getElementById('add-desc').value   = '';
-  selectedKey = getCurrentPeriodKey();
-  buildPeriodSelector();
-  buildSavingGoalSelect();
-  renderAll();
-  showToast(
-    type === 'expense' ? '✅ Gasto registrado'   :
-    type === 'income'  ? '✅ Ingreso registrado' : '✅ Ahorro registrado',
-    type === 'saving'  ? 'var(--blue)'  :
-    type === 'income'  ? 'var(--green)' : 'var(--textP)'
-  );
+  setDefaultDate();
+  selectedKey = period_key;
   switchView('home');
+  showToast(
+    { expense: '✅ Gasto registrado', income: '✅ Ingreso registrado', saving: '✅ Ahorro registrado' }[type],
+    { expense: 'var(--textP)', income: 'var(--green)', saving: 'var(--blue)' }[type]
+  );
   return true;
 }
 
@@ -552,20 +635,17 @@ async function saveMovement(rows) {
 
 let pendingMovement = null; // gasto o ahorro que espera a que se agregue dinero
 
-function currentBalance() {
-  return periodTxns(getCurrentPeriodKey())
-    .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
+function balanceOf(key) {
+  return periodTxns(key).reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
 }
-
-function formatExact(n) { return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-CO'); }
 
 function openMoneyModal(movement) {
   pendingMovement = movement || null;
-  const balance = currentBalance();
+  const balance = balanceOf(pendingMovement?.period_key || getCurrentPeriodKey());
   const what    = pendingMovement?.type === 'saving' ? 'ahorrar' : 'gastar';
   document.getElementById('money-msg').textContent = pendingMovement
-    ? `Quieres ${what} ${formatExact(movement.amount)} y tu balance es ${formatExact(balance)}. Te faltan ${formatExact(movement.amount - balance)}.`
-    : `Tu balance es ${formatExact(balance)}. Si tienes más dinero, agrégalo para ponerte al día.`;
+    ? `Quieres ${what} ${formatSigned(movement.amount)} y tu balance es ${formatSigned(balance)}. Te faltan ${formatSigned(movement.amount - balance)}.`
+    : `Tu balance es ${formatSigned(balance)}. Si tienes más dinero, agrégalo para ponerte al día.`;
   document.getElementById('money-amount').value = '';
   document.getElementById('money-ok').textContent =
     !pendingMovement ? 'Agregar' : what === 'ahorrar' ? 'Agregar y ahorrar' : 'Agregar y registrar';
@@ -576,33 +656,22 @@ function openMoneyModal(movement) {
 }
 
 async function submitMoney(rows) {
-  const buttons = [document.getElementById('money-ok'), document.getElementById('money-skip')];
-  buttons.forEach(b => { b.disabled = true; });
-  const saved = await saveMovement(rows);
-  buttons.forEach(b => { b.disabled = false; });
-  if (saved) closeModal('modal-money');
+  if (await saveMovement(rows)) closeModal('modal-money');
 }
 
 async function handleMoney() {
-  const amount = parseInt(document.getElementById('money-amount').value);
-  if (isNaN(amount) || amount <= 0) return showToast('Ingresa una cantidad válida', 'var(--red)');
+  const amount = readMoney('money-amount');
+  if (!amount) return;
 
   if (pendingMovement?.type === 'saving') {
-    const missing = pendingMovement.amount - currentBalance();
-    if (amount < missing) return showToast(`Para ese ahorro te faltan ${formatExact(missing)}`, 'var(--red)');
+    const missing = pendingMovement.amount - balanceOf(pendingMovement.period_key);
+    if (amount < missing) return showToast(`Para ese ahorro te faltan ${formatCOP(missing)}`, 'var(--red)');
   }
 
-  const income = {
-    user_id:      currentUser.id,
-    type:         'income',
-    amount,
-    description:  'Dinero agregado',
-    category:     '💰 Ingreso',
-    week_day:     DAYS[todayDayIndex()],
-    period_key:   getCurrentPeriodKey(),
-    goal_id:      null,
-    recurring_id: null,
-  };
+  // El dinero entra en la misma fecha que el movimiento, para que cuadre su período
+  const income = buildMovement({
+    type: 'income', amount, description: 'Dinero agregado', category: '💰 Ingreso',
+  }, pendingMovement ? localISODate(new Date(pendingMovement.created_at)) : undefined);
   await submitMoney(pendingMovement ? [income, pendingMovement] : [income]);
 }
 
@@ -612,112 +681,165 @@ async function skipMoney() {
 
 // ── Gastos recurrentes ────────────────────────────────────
 
+let recFreqTouched = false; // si ya se eligió la frecuencia a mano, no se sugiere otra
+
+function resetRecurringForm(rec = null) {
+  const type = getPeriodType();
+  const rule = rec ? recurringRule(rec) : { kind: 'weekdays', days: DAYS.slice(0, 5) };
+  editingRecId   = rec?.id || null;
+  recFreqTouched = !!rec;
+
+  document.getElementById('rec-frequency').innerHTML = [
+    ['weekdays', 'Ciertos días de la semana'],
+    ['monthday', { weekly: 'Una vez al mes (elige el día)', biweekly: 'Una vez al mes (elige la quincena)', monthly: 'Una vez al mes, un día fijo' }[type]],
+    ['period',   { weekly: 'Todas las semanas', biweekly: 'En las dos quincenas', monthly: 'Una vez al mes, al empezar el mes' }[type]],
+  ].map(([value, text]) => `<option value="${value}">${text}</option>`).join('');
+  document.getElementById('rec-frequency').value = rule.kind;
+
+  document.getElementById('rec-monthday').innerHTML = (type === 'biweekly'
+    ? [[1, '1ra quincena (del 1 al 15)'], [16, '2da quincena (del 16 a fin de mes)']]
+    : Array.from({ length: 31 }, (_, i) => [i + 1, `Día ${i + 1}`])
+  ).map(([value, text]) => `<option value="${value}">${text}</option>`).join('');
+  const day = rule.day || 1;
+  document.getElementById('rec-monthday').value = type === 'biweekly' ? (day <= 15 ? 1 : 16) : day;
+  document.getElementById('rec-monthday-label').textContent = type === 'biweekly' ? '¿En qué quincena lo pagas?' : '¿Qué día del mes lo pagas?';
+
+  document.getElementById('rec-name').value     = rec?.name || '';
+  document.getElementById('rec-amount').value   = rec ? rec.amount.toLocaleString('es-CO') : '';
+  const category = document.getElementById('rec-category');
+  if (rec) category.value = rec.category; else category.selectedIndex = 0;
+  document.querySelectorAll('#rec-days-group input[type=checkbox]').forEach(cb => {
+    cb.checked = rule.kind === 'weekdays' ? rule.days.includes(cb.value) : DAYS.indexOf(cb.value) < 5;
+  });
+
+  document.getElementById('rec-form-title').textContent = rec ? '✏️ Editar gasto recurrente' : '➕ Nuevo gasto recurrente';
+  document.getElementById('rec-submit').textContent     = rec ? 'Guardar cambios' : 'Agregar a la lista';
+  document.getElementById('rec-cancel').hidden = !rec;
+  showRecurringFields();
+}
+
+function showRecurringFields() {
+  const kind = document.getElementById('rec-frequency').value;
+  const type = getPeriodType();
+  document.getElementById('rec-days-group').style.display     = kind === 'weekdays' ? 'block' : 'none';
+  document.getElementById('rec-monthday-group').style.display = kind === 'monthday' ? 'block' : 'none';
+  document.getElementById('rec-monthday-hint').textContent = {
+    weekly:   'Se descuenta ese día, solo en la semana en que cae.',
+    biweekly: 'Se descuenta al empezar esa quincena. En la otra no se cobra.',
+    monthly:  'Se descuenta ese día. Antes aparece como pendiente en tu balance.',
+  }[type];
+}
+
 function onRecFreqChange() {
-  const freq = document.getElementById('rec-frequency').value;
-  document.getElementById('rec-days-group').style.display = freq === 'daily' ? 'block' : 'none';
+  recFreqTouched = true;
+  showRecurringFields();
+}
+
+// El arriendo casi siempre se paga una vez al mes
+function onRecCategoryChange() {
+  if (recFreqTouched) return;
+  const isRent = document.getElementById('rec-category').value.includes('Arriendo');
+  document.getElementById('rec-frequency').value = isRent ? 'monthday' : 'weekdays';
+  showRecurringFields();
+}
+
+function editRecurring(id) {
+  const rec = recurringExpenses.find(r => r.id === id);
+  if (!rec) return;
+  resetRecurringForm(rec);
+  document.getElementById('rec-form-card').scrollIntoView({ behavior: 'smooth' });
 }
 
 async function handleAddRecurring() {
-  const name     = document.getElementById('rec-name').value.trim();
-  const amount   = parseInt(document.getElementById('rec-amount').value);
-  const category = document.getElementById('rec-category').value;
-  const freq     = document.getElementById('rec-frequency').value;
+  const name = document.getElementById('rec-name').value.trim();
+  if (!name) return showToast('Ingresa un nombre', 'var(--red)');
+  const amount = readMoney('rec-amount');
+  if (!amount) return;
 
-  if (!name)                        return showToast('Ingresa un nombre', 'var(--red)');
-  if (isNaN(amount) || amount <= 0) return showToast('Ingresa un monto válido', 'var(--red)');
-
+  const kind = document.getElementById('rec-frequency').value;
   let activeDays = DAYS.slice();
-  if (freq === 'daily') {
-    activeDays = Array.from(
-      document.querySelectorAll('#rec-days-group input[type=checkbox]:checked')
-    ).map(cb => cb.value);
+  if (kind === 'monthday') activeDays = [`Día ${document.getElementById('rec-monthday').value}`];
+  if (kind === 'weekdays') {
+    activeDays = Array.from(document.querySelectorAll('#rec-days-group input:checked'), cb => cb.value);
     if (!activeDays.length) return showToast('Selecciona al menos un día', 'var(--red)');
   }
 
-  const { data, error } = await _supabase.from('recurring_expenses').insert([{
-    user_id:             currentUser.id,
-    name,
-    amount,
-    category,
-    frequency:           freq,
-    active_days:         activeDays,
-    last_applied_period: null,
-  }]).select().single();
+  const fields = {
+    name, amount,
+    category:    document.getElementById('rec-category').value,
+    frequency:   kind === 'weekdays' ? 'daily' : 'weekly',
+    active_days: activeDays,
+  };
+  const editing = recurringExpenses.find(r => r.id === editingRecId);
+  // Si cambió cuándo se paga, se revisa de nuevo este período (lo ya cobrado no se repite)
+  if (editing && kind !== 'weekdays'
+      && (editing.frequency !== fields.frequency || String(editing.active_days) !== String(activeDays))) {
+    fields.last_applied_period = null;
+  }
 
-  if (error) { showToast('Error: ' + error.message, 'var(--red)'); return; }
+  const table = _supabase.from('recurring_expenses');
+  const { data, error } = await (editing
+    ? table.update(fields).eq('id', editing.id)
+    : table.insert([{ user_id: currentUser.id, ...fields, last_applied_period: null }])
+  ).select().single();
+  if (error) { console.error('recurring:', error); showToast('Error al guardar', 'var(--red)'); return; }
 
-  recurringExpenses.push(data);
-  document.getElementById('rec-name').value   = '';
-  document.getElementById('rec-amount').value = '';
-  document.querySelectorAll('#rec-days-group input[type=checkbox]').forEach((cb, i) => {
-    cb.checked = i < 5;
-  });
-
-  try { await applyRecurring(); } catch(e) { console.warn(e); }
-  buildPeriodSelector();
+  if (editing) Object.assign(editing, data); else recurringExpenses.push(data);
+  try { await applyRecurring(); } catch (e) { console.warn('applyRecurring:', e); }
+  resetRecurringForm();
   renderAll();
-  renderRecurringList();
-  showToast('✅ Gasto recurrente agregado', 'var(--orange)');
+  showToast(editing ? '✅ Cambios guardados' : '✅ Gasto recurrente agregado', 'var(--orange)');
 }
 
+// Registra los gastos de la lista que ya tocan, hasta hoy.
 async function applyRecurring() {
-  if (!recurringExpenses.length) return;
-  const currentKey = getCurrentPeriodKey();
-  const toInsert   = [];
+  const type     = getPeriodType();
+  const today    = parseISODate(localISODate(new Date()));
+  const todayISO = localISODate(today);
+  let changedElsewhere = false;
 
   for (const rec of recurringExpenses) {
-    if (rec.last_applied_period === currentKey) continue;
-    const days = rec.frequency === 'daily'
-      ? (Array.isArray(rec.active_days) ? rec.active_days : DAYS)
-      : ['Lunes'];
+    const previous = rec.last_applied_period;
+    if (previous && previous >= todayISO) continue;
+    const dates = planRecurring(rec, recurringStart(rec, today, type), today, transactions, type);
 
-    for (const day of days) {
-      const exists = transactions.some(
-        t => t.recurring_id === rec.id && t.period_key === currentKey && t.week_day === day
-      );
-      if (!exists) {
-        toInsert.push({
-          user_id:      currentUser.id,
-          type:         'expense',
-          amount:       rec.amount,
-          description:  rec.name,
-          category:     rec.category,
-          week_day:     day,
-          period_key:   currentKey,
-          goal_id:      null,
-          recurring_id: rec.id,
-        });
-      }
+    // Se marca primero y solo si nadie lo marcó antes: con dos pestañas abiertas no se cobra doble
+    const mark = _supabase.from('recurring_expenses').update({ last_applied_period: todayISO }).eq('id', rec.id);
+    const { data: marked, error: markError } = await (previous
+      ? mark.eq('last_applied_period', previous)
+      : mark.is('last_applied_period', null)
+    ).select('id');
+    if (markError) throw markError;
+    if (!marked.length) { changedElsewhere = true; continue; }
+    rec.last_applied_period = todayISO;
+    if (!dates.length) continue;
+
+    const { data, error } = await _supabase.from('transactions').insert(dates.map(date => buildMovement({
+      type: 'expense', amount: rec.amount, description: rec.name, category: rec.category, recurring_id: rec.id,
+    }, localISODate(date)))).select();
+    if (error) {
+      // No se guardó: se quita la marca para reintentar la próxima vez
+      await _supabase.from('recurring_expenses').update({ last_applied_period: previous }).eq('id', rec.id);
+      rec.last_applied_period = previous;
+      throw error;
     }
+    addTransactions(data);
   }
 
-  if (toInsert.length) {
-    const { data, error } = await _supabase.from('transactions').insert(toInsert).select();
-    if (error) { console.error('applyRecurring insert:', error); return; }
-    transactions.unshift(...(data || []));
-  }
-
-  const toMark = recurringExpenses.filter(r => r.last_applied_period !== currentKey);
-  if (toMark.length) {
-    await _supabase.from('recurring_expenses')
-      .update({ last_applied_period: currentKey })
-      .in('id', toMark.map(r => r.id));
-    toMark.forEach(r => { r.last_applied_period = currentKey; });
-  }
+  if (changedElsewhere) await Promise.all([loadTransactions(), loadRecurring()]);
 }
 
-async function deleteRecurring(id, name) {
-  document.getElementById('modal-title').textContent = 'Eliminar gasto recurrente';
-  document.getElementById('modal-msg').textContent   =
-    `¿Eliminar "${name}" de la lista? Los gastos ya generados permanecen en el historial.`;
-  document.getElementById('modal-ok').onclick = async () => {
-    closeModal('modal-confirm');
-    await _supabase.from('recurring_expenses').delete().eq('id', id);
-    recurringExpenses = recurringExpenses.filter(r => r.id !== id);
-    renderRecurringList();
-    showToast('🗑️ Eliminado de la lista');
-  };
-  openModal('modal-confirm');
+function deleteRecurring(id, name) {
+  confirmAction('Eliminar gasto recurrente',
+    `¿Eliminar "${name}" de la lista? Los gastos ya generados permanecen en el historial.`,
+    '🗑️ Eliminado de la lista', () => [_supabase.from('recurring_expenses').delete().eq('id', id)]);
+}
+
+function recurringText(rule, type) {
+  if (rule.kind === 'weekdays') return 'Cada semana';
+  if (rule.kind === 'period')   return { weekly: 'Todas las semanas', biweekly: 'En las dos quincenas', monthly: 'Cada mes' }[type];
+  if (type === 'biweekly')      return `Una vez al mes · ${rule.day <= 15 ? '1ra' : '2da'} quincena`;
+  return `Una vez al mes · día ${rule.day}`;
 }
 
 function renderRecurringList() {
@@ -727,87 +849,80 @@ function renderRecurringList() {
     container.innerHTML = '<div class="empty-state">Sin gastos recurrentes aún</div>';
     return;
   }
-  const periodName = { weekly:'semana', biweekly:'quincena', monthly:'mes' }[getPeriodType()] || 'período';
+  const type  = getPeriodType();
+  const today = parseISODate(localISODate(new Date()));
   container.innerHTML = recurringExpenses.map(r => {
-    const emoji    = r.category.split(' ')[0];
-    const catLabel = r.category.split(' ').slice(1).join(' ');
-    const freqLabel = r.frequency === 'daily' ? 'Diario' : `Cada ${periodName}`;
-    const days = r.frequency === 'daily'
-      ? (Array.isArray(r.active_days) ? r.active_days : [])
-          .map(d => `<span class="rec-day-pill">${esc(String(d).substring(0,2))}</span>`).join('')
-      : `<span class="rec-day-pill">1× por ${periodName}</span>`;
+    const rule  = recurringRule(r);
+    const next  = nextRecurringDate(r, today, transactions, type);
+    const pills = rule.kind === 'weekdays'
+      ? rule.days.map(d => `<span class="rec-day-pill">${esc(String(d).substring(0, 2))}</span>`).join('') : '';
     return `
       <div class="rec-item">
-        <div class="rec-icon">${esc(emoji)}</div>
+        <div class="rec-icon">${esc(r.category.split(' ')[0])}</div>
         <div class="rec-info">
           <div class="rec-name">${esc(r.name)}</div>
-          <div class="rec-meta">${esc(catLabel)} · ${esc(freqLabel)}</div>
-          <div class="rec-days">${days}</div>
+          <div class="rec-meta">${esc(recurringText(rule, type))}</div>
+          ${next ? `<div class="rec-meta">Próximo: ${esc(weekDayName(next).toLowerCase())} ${esc(shortDate(next))}</div>` : ''}
+          <div class="rec-days">${pills}</div>
         </div>
         <div class="rec-right">
           <span class="rec-amount">-${formatCOP(r.amount)}</span>
-          <button class="btn-del" data-del="rec" data-id="${esc(r.id)}">✕</button>
+          <div class="rec-buttons">
+            <button class="btn-del btn-edit" data-action="editRecurring" data-arg="${esc(r.id)}" aria-label="Editar gasto recurrente">✎</button>
+            <button class="btn-del" data-del="rec" data-id="${esc(r.id)}" aria-label="Eliminar gasto recurrente">✕</button>
+          </div>
         </div>
       </div>`;
   }).join('');
 }
 
-// ── Eliminar transacción ──────────────────────────────────
+// ── Eliminar ──────────────────────────────────────────────
 
 function confirmDelete(id, desc) {
-  document.getElementById('modal-title').textContent = 'Eliminar movimiento';
-  document.getElementById('modal-msg').textContent   = `¿Seguro que quieres borrar "${desc}"?`;
-  document.getElementById('modal-ok').onclick = async () => {
-    closeModal('modal-confirm');
-    const { error } = await _supabase.from('transactions').delete().eq('id', id);
-    if (error) { showToast('Error al eliminar', 'var(--red)'); return; }
-    transactions = transactions.filter(t => t.id !== id);
-    buildPeriodSelector();
-    renderAll();
-    showToast('🗑️ Eliminado');
-  };
-  openModal('modal-confirm');
+  confirmAction('Eliminar movimiento', `¿Seguro que quieres borrar "${desc}"?`, '🗑️ Eliminado',
+    () => [_supabase.from('transactions').delete().eq('id', id)]);
 }
 
-// ── Borrar todo ───────────────────────────────────────────
-
 function confirmClearAll() {
-  document.getElementById('modal-title').textContent = 'Borrar todos los datos';
-  document.getElementById('modal-msg').textContent   =
-    '¿Seguro? Se perderá TODO tu historial, ahorros y lista de recurrentes.';
-  document.getElementById('modal-ok').onclick = async () => {
-    closeModal('modal-confirm');
-    await _supabase.from('transactions').delete().eq('user_id', currentUser.id);
-    await _supabase.from('saving_goals').delete().eq('user_id', currentUser.id);
-    await _supabase.from('recurring_expenses').delete().eq('user_id', currentUser.id);
-    transactions = []; savingGoals = []; recurringExpenses = [];
-    selectedKey  = getCurrentPeriodKey();
-    buildPeriodSelector();
-    buildSavingGoalSelect();
-    renderAll();
-    renderRecurringList();
-    showToast('🗑️ Datos eliminados');
+  confirmAction('Borrar todos los datos',
+    '¿Seguro? Se perderá TODO tu historial, ahorros y lista de recurrentes. Si quieres una copia, descárgala antes.',
+    '🗑️ Datos eliminados',
+    () => ['transactions', 'saving_goals', 'recurring_expenses']
+      .map(table => _supabase.from(table).delete().eq('user_id', currentUser.id)));
+}
+
+// ── Descargar copia ───────────────────────────────────────
+
+function handleExport() {
+  if (!transactions.length) return showToast('Aún no tienes movimientos', 'var(--red)');
+  const cell = value => {
+    let text = String(value ?? '');
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text; // que Excel no lo tome como fórmula
+    return `"${text.replace(/"/g, '""')}"`;
   };
-  openModal('modal-confirm');
+  const types = { income: 'Ingreso', expense: 'Gasto', saving: 'Ahorro' };
+  const lines = transactions.map(t => [
+    cell(t.created_at ? localISODate(new Date(t.created_at)) : ''), cell(types[t.type]), cell(t.description),
+    cell(t.category), cell(savingGoals.find(g => g.id === t.goal_id)?.name), t.amount,
+  ].join(';'));
+  const csv = '\uFEFF' + ['Fecha;Tipo;Descripción;Categoría;Meta;Monto', ...lines].join('\r\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  link.download = `miplata-${localISODate(new Date())}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 // ── Historial ─────────────────────────────────────────────
 
 function renderHistory() {
-  const type    = getPeriodType();
   const allKeys = [...new Set(transactions.map(t => t.period_key))].sort().reverse();
-  const titleMap = {
-    weekly:'📊 Historial semanal',
-    biweekly:'📊 Historial quincenal',
-    monthly:'📊 Historial mensual'
-  };
-  document.getElementById('history-title').textContent = titleMap[type] || '📊 Historial';
 
   if (!allKeys.length) {
     document.getElementById('history-list').innerHTML = '<div class="empty-state">Sin datos aún</div>';
     return;
   }
-  document.getElementById('history-list').innerHTML = allKeys.slice(0, 8).map(k => {
+  document.getElementById('history-list').innerHTML = allKeys.slice(0, 12).map(k => {
     const txns   = periodTxns(k);
     const income = txns.filter(t => t.type === 'income') .reduce((s,t) => s + t.amount, 0);
     const exp    = txns.filter(t => t.type === 'expense').reduce((s,t) => s + t.amount, 0);
@@ -815,22 +930,14 @@ function renderHistory() {
     const bal    = income - exp - saved;
     const cls    = bal >= 0 ? 'positive' : 'negative';
     return `
-      <div class="history-item">
+      <button class="history-item" data-action="openPeriod" data-arg="${esc(k)}">
         <div>
-          <div style="font-size:13px;font-weight:500">${esc(periodLabel(k, type))}</div>
+          <div style="font-size:13px;font-weight:500">${esc(labelFor(k))}</div>
           <div style="font-size:10px;color:var(--textM)">${txns.length} movimientos · Gastos: ${formatCOP(exp)}</div>
         </div>
-        <span class="badge ${cls}">${bal < 0 ? '-' : ''}${formatCOP(bal)}</span>
-      </div>`;
+        <span class="badge ${cls}">${formatSigned(bal)}</span>
+      </button>`;
   }).join('');
-}
-
-// ── Configuración ─────────────────────────────────────────
-
-function renderPeriodBadge() {
-  const labels = { weekly:'Semanal', biweekly:'Quincenal', monthly:'Mensual' };
-  const badge  = document.getElementById('period-badge');
-  if (badge) badge.textContent = labels[userProfile.pay_period] || userProfile.pay_period;
 }
 
 // ── Navegación ────────────────────────────────────────────
@@ -840,8 +947,8 @@ function switchView(name) {
     document.getElementById(`view-${v}`)?.classList.toggle('active', v === name);
     document.getElementById(`nav-${v}`)?.classList.toggle('active',  v === name);
   });
-  if (name === 'home' || name === 'savings') renderAll();
-  if (name === 'recurring')                  renderRecurringList();
+  window.scrollTo(0, 0);
+  renderAll();
 }
 
 // ── Modales ───────────────────────────────────────────────
@@ -853,16 +960,48 @@ document.addEventListener('click', e => {
   if (e.target.classList.contains('modal-overlay') && !('locked' in e.target.dataset)) e.target.classList.remove('open');
 });
 
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal-overlay.open:not([data-locked])').forEach(m => m.classList.remove('open'));
+  }
+  // Enter en un campo equivale a pulsar el botón principal de su formulario
+  if (e.key === 'Enter' && e.target.matches('input:not([type=checkbox])')) {
+    e.preventDefault();
+    e.target.closest('.modal, .view')?.querySelector('[data-primary]')?.click();
+  }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.matches('.money')) formatMoneyInput(e.target, e.inputType === 'insertFromPaste');
+});
+
 // ── Eventos (sin manejadores inline, compatible con CSP) ──
 
+// Mientras una acción guarda, se ignoran los clics repetidos
+let saving = false;
+function once(fn) {
+  return async arg => {
+    if (saving) return;
+    saving = true;
+    document.body.classList.add('is-saving');
+    try { await fn(arg); }
+    catch (e) { console.error(e); showToast('Algo falló, inténtalo de nuevo', 'var(--red)'); }
+    finally { saving = false; document.body.classList.remove('is-saving'); }
+  };
+}
+
 const ACTIONS = {
-  handleLogout, openSalaryModal, switchView, setType, handleAdd,
-  handleAddRecurring, openNewGoalModal, confirmClearAll, closeModal,
-  handleSalary, handleNewGoal, handleMoney, skipMoney,
+  handleLogout, openSalaryModal, switchView, setType, openNewGoalModal, confirmClearAll, closeModal,
+  saveToGoal, openPeriod, editRecurring, handleExport,
+  handleAdd: once(handleAdd), handleAddRecurring: once(handleAddRecurring), handleSalary: once(handleSalary),
+  handleNewGoal: once(handleNewGoal), handleMoney: once(handleMoney), skipMoney: once(skipMoney),
+  handleCarryOver: once(handleCarryOver),
   openMoneyModal: () => openMoneyModal(),
+  cancelEditRecurring: () => resetRecurringForm(),
+  reload: () => window.location.reload(),
   quickExpense: () => { switchView('add'); setType('expense'); },
 };
-const CHANGE_ACTIONS = { onPeriodChange, onRecFreqChange };
+const CHANGE_ACTIONS = { onPeriodChange, onRecFreqChange, onRecCategoryChange, onPayPeriodChange };
 
 // Los botones de borrar llevan solo el id; el nombre se toma de los datos cargados.
 const DELETE_HANDLERS = {

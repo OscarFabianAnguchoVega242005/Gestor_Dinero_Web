@@ -2,10 +2,14 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src https://wzlqmzvbzedhqhieqjoj.supabase.co; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; connect-src https://wzlqmzvbzedhqhieqjoj.supabase.co; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MiPlata — Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>MiPlata — Mis finanzas</title>
+  <meta name="theme-color" content="#0d0d14" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -13,9 +17,10 @@
       --bg: #0d0d14; --surface: #16162a; --surfaceL: #1e1e38; --border: #2a2a45;
       --purple: #7c5cbf; --purpleL: #a855f7; --purpleP: #c084fc;
       --green: #4ade80; --red: #f87171; --orange: #fb923c; --blue: #60a5fa;
-      --textP: #f0eff5; --textS: #888; --textM: #555;
+      --textP: #f0eff5; --textS: #a9a7ba; --textM: #8d8ba0;
     }
-    body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--textP); min-height:100vh; padding-bottom:90px; }
+    [hidden] { display:none !important; }
+    body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--textP); min-height:100vh; padding-bottom:calc(100px + env(safe-area-inset-bottom)); }
 
     /* Topbar */
     .topbar {
@@ -61,15 +66,15 @@
     .balance-card { background:linear-gradient(135deg,#1a0a2e,var(--surface)); border:1px solid #3b2a5a; border-radius:20px; padding:24px 20px; margin-bottom:14px; position:relative; overflow:hidden; }
     .balance-card::before { content:''; position:absolute; top:-30px; right:-30px; width:140px; height:140px; border-radius:50%; background:rgba(168,85,247,.07); }
     .balance-label { font-size:12px; color:var(--textS); margin-bottom:6px; }
-    .balance-amount { font-family:'Syne',sans-serif; font-size:34px; font-weight:800; line-height:1; margin-bottom:18px; }
+    .balance-amount { font-family:'Syne',sans-serif; font-size:clamp(22px,8vw,34px); overflow-wrap:anywhere; font-weight:800; line-height:1; margin-bottom:18px; }
     .balance-amount.positive { color:var(--green); }
     .balance-amount.negative { color:var(--red); }
     .stats-row { display:flex; gap:20px; margin-bottom:16px; flex-wrap:wrap; }
-    .stat-item > label { font-size:10px; color:var(--textM); display:block; margin-bottom:2px; }
+    .stat-item > label { font-size:11px; color:var(--textM); display:block; margin-bottom:2px; }
     .stat-item > span  { font-size:14px; font-weight:700; }
     .progress-bar { height:6px; background:var(--surfaceL); border-radius:3px; overflow:hidden; margin-bottom:4px; }
     .progress-fill { height:100%; border-radius:3px; transition:width .5s ease; }
-    .progress-label { font-size:10px; color:var(--textM); }
+    .progress-label { font-size:11px; color:var(--textM); }
 
     /* Quick action buttons */
     .quick-actions { display:flex; gap:10px; margin-bottom:14px; }
@@ -83,11 +88,11 @@
     /* Day bars */
     .day-bars { display:flex; align-items:flex-end; gap:4px; height:72px; }
     .day-col { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:3px; }
-    .day-amount { font-size:7px; color:var(--textM); text-align:center; height:12px; line-height:12px; overflow:hidden; }
+    .day-amount { font-size:9px; color:var(--textM); text-align:center; height:12px; line-height:12px; overflow:hidden; }
     .day-bar { width:100%; border-radius:4px; background:var(--surfaceL); transition:height .4s ease; min-height:3px; }
     .day-bar.has-value { background:rgba(168,85,247,.4); }
     .day-bar.today { background:linear-gradient(180deg,var(--purpleP),var(--purple)); }
-    .day-name { font-size:9px; color:var(--textM); height:14px; }
+    .day-name { font-size:11px; color:var(--textM); height:14px; }
     .day-name.today { color:var(--purpleP); font-weight:600; }
 
     /* Category rows */
@@ -108,13 +113,13 @@
     .tx-icon.saving  { background:rgba(96,165,250,.1); }
     .tx-info { flex:1; min-width:0; }
     .tx-desc { font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .tx-meta { font-size:10px; color:var(--textM); margin-top:2px; }
+    .tx-meta { font-size:11px; color:var(--textM); margin-top:2px; }
     .tx-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
     .tx-amount { font-size:14px; font-weight:700; }
     .tx-amount.income  { color:var(--green); }
     .tx-amount.expense { color:var(--red); }
     .tx-amount.saving  { color:var(--blue); }
-    .btn-del { background:rgba(248,113,113,.1); border:none; color:var(--red); border-radius:6px; width:26px; height:26px; font-size:12px; cursor:pointer; transition:background .2s; display:flex; align-items:center; justify-content:center; }
+    .btn-del { background:rgba(248,113,113,.1); border:none; color:var(--red); border-radius:8px; width:32px; height:32px; flex-shrink:0; font-size:13px; cursor:pointer; transition:background .2s; display:flex; align-items:center; justify-content:center; }
     .btn-del:hover { background:rgba(248,113,113,.25); }
     .empty-state { text-align:center; padding:28px 0; color:var(--textM); font-size:13px; }
 
@@ -127,17 +132,18 @@
     @media(max-width:380px){ .savings-grid { grid-template-columns:1fr; } }
     .saving-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px; position:relative; transition:border-color .2s; }
     .saving-card:hover { border-color:rgba(96,165,250,.4); }
-    .saving-card-name   { font-size:13px; font-weight:600; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .saving-card-name   { padding-right:30px; font-size:13px; font-weight:600; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .saving-card-amount { font-family:'Syne',sans-serif; font-size:20px; font-weight:800; color:var(--blue); margin-bottom:4px; }
     .saving-card-count  { font-size:10px; color:var(--textM); }
-    .saving-card-del { position:absolute; top:10px; right:10px; background:rgba(248,113,113,.1); border:none; color:var(--red); border-radius:6px; width:22px; height:22px; font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background .2s; }
+    .saving-card-del { position:absolute; top:10px; right:10px; background:rgba(248,113,113,.1); border:none; color:var(--red); border-radius:8px; width:30px; height:30px; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background .2s; }
+    .saving-card-add { margin-top:10px; width:100%; padding:8px; border:none; border-radius:10px; background:rgba(96,165,250,.14); color:var(--blue); font-family:'DM Sans',sans-serif; font-size:12px; font-weight:600; cursor:pointer; }
     .saving-card-del:hover { background:rgba(248,113,113,.25); }
     .btn-new-saving { width:100%; padding:12px; background:rgba(96,165,250,.08); border:1px dashed rgba(96,165,250,.3); border-radius:14px; color:var(--blue); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; transition:all .2s; }
     .btn-new-saving:hover { background:rgba(96,165,250,.14); border-color:rgba(96,165,250,.5); }
 
     /* Bottom nav */
     .bottom-nav { position:fixed; bottom:0; left:0; right:0; background:var(--surface); border-top:1px solid var(--border); display:flex; z-index:100; }
-    .nav-btn { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:10px 0 14px; background:none; border:none; color:var(--textM); font-family:'DM Sans',sans-serif; font-size:10px; cursor:pointer; transition:all .2s; }
+    .nav-btn { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:10px 0 calc(14px + env(safe-area-inset-bottom)); background:none; border:none; color:var(--textM); font-family:'DM Sans',sans-serif; font-size:10px; cursor:pointer; transition:all .2s; }
     .nav-btn .icon { font-size:20px; }
     .nav-btn.active { color:var(--purpleL); background:rgba(168,85,247,.08); }
 
@@ -148,27 +154,24 @@
     /* Add form */
     .type-toggle { display:flex; background:var(--surfaceL); border-radius:12px; padding:4px; margin-bottom:20px; gap:4px; }
     .type-btn { flex:1; padding:9px 4px; border:none; background:transparent; color:var(--textM); font-family:'DM Sans',sans-serif; font-size:12px; font-weight:600; border-radius:9px; cursor:pointer; transition:all .2s; white-space:nowrap; }
-    .type-btn.expense.active { background:rgba(248,113,113,.85); color:#fff; }
-    .type-btn.income.active  { background:rgba(74,222,128,.85);  color:#fff; }
-    .type-btn.saving.active  { background:rgba(96,165,250,.85);  color:#fff; }
+    .type-btn.expense.active { background:rgba(248,113,113,.9); color:#2b0606; }
+    .type-btn.income.active  { background:rgba(74,222,128,.9);  color:#06240f; }
+    .type-btn.saving.active  { background:rgba(96,165,250,.9);  color:#071a33; }
 
     .form-group { margin-bottom:16px; }
     .form-group > label { display:block; font-size:12px; color:var(--textS); margin-bottom:6px; }
 
     input[type=text],
-    input[type=number],
-    input[type=email],
-    input[type=password] {
+    input[type=date] {
       width:100%; background:var(--surfaceL); border:1px solid var(--border);
       border-radius:12px; padding:12px 16px; color:var(--textP);
-      font-family:'DM Sans',sans-serif; font-size:14px; outline:none; transition:border .2s;
-      appearance:textfield;
-      -moz-appearance:textfield;
+      font-family:'DM Sans',sans-serif; font-size:16px; outline:none; transition:border .2s;
     }
+    input[type=date] { color-scheme:dark; min-height:47px; -webkit-appearance:none; appearance:none; }
     input:focus { border-color:var(--purpleL); }
     input::placeholder { color:var(--textM); }
-    input::-webkit-outer-spin-button,
-    input::-webkit-inner-spin-button { -webkit-appearance:none; }
+    :is(button, select, a):focus-visible, .day-check input:focus-visible + span { outline:2px solid var(--purpleP); outline-offset:2px; }
+    .field-hint { font-size:12px; color:var(--textM); margin-top:6px; line-height:1.45; }
 
     select.full { width:100%; padding:12px 16px; border-radius:12px; }
 
@@ -185,9 +188,9 @@
     .setting-row:last-child { border-bottom:none; }
     .setting-label { font-size:13px; font-weight:500; }
     .setting-sub   { font-size:11px; color:var(--textM); margin-top:2px; }
-    .history-item { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--surfaceL); }
+    .history-item { width:100%; background:none; border:none; color:var(--textP); font-family:'DM Sans',sans-serif; text-align:left; cursor:pointer; display:flex; gap:10px; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--surfaceL); }
     .history-item:last-child { border-bottom:none; }
-    .badge { padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600; }
+    .badge { white-space:nowrap; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600; }
     .badge.positive { background:rgba(74,222,128,.12); color:var(--green); }
     .badge.negative { background:rgba(248,113,113,.12); color:var(--red); }
     .btn-danger { width:100%; padding:12px; border:1px solid rgba(248,113,113,.3); border-radius:12px; background:rgba(248,113,113,.08); color:var(--red); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; transition:all .2s; }
@@ -209,15 +212,27 @@
     .money-alert { display:none; width:100%; margin-top:16px; padding:12px; border-radius:12px; border:1px solid rgba(248,113,113,.35); background:rgba(248,113,113,.12); color:var(--textP); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; }
     .money-alert.show { display:block; }
     .btn-link { display:block; width:100%; margin-top:14px; background:none; border:none; color:var(--textS); font-family:'DM Sans',sans-serif; font-size:12px; text-decoration:underline; cursor:pointer; }
+    .carry-over { display:none; width:100%; margin-top:12px; padding:12px; border-radius:12px; border:1px solid rgba(74,222,128,.3); background:rgba(74,222,128,.1); color:var(--textP); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; }
+    .carry-over.show { display:block; }
+    .pending-info { margin-top:14px; font-size:12px; line-height:1.5; color:var(--textS); }
+    .load-state { text-align:center; padding:80px 20px; color:var(--textS); font-size:14px; }
+    .load-state button { margin-top:16px; padding:11px 22px; border:none; border-radius:10px; background:var(--purple); color:#fff; font-family:'DM Sans',sans-serif; font-weight:600; cursor:pointer; }
+    .is-saving .btn-submit, .is-saving .modal-actions button, .is-saving .carry-over { opacity:.6; cursor:progress; }
+    .rec-buttons { display:flex; gap:6px; }
+    .btn-edit { background:rgba(168,85,247,.14); color:var(--purpleP); }
+    .btn-edit:hover { background:rgba(168,85,247,.28); }
+    .btn-secondary { width:100%; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--surfaceL); color:var(--textP); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; }
+    .settings-links { text-align:center; font-size:12px; color:var(--textM); padding:6px 0 10px; }
+    .settings-links a { color:var(--purpleP); }
     .modal-actions { display:flex; gap:10px; margin-top:16px; }
     .modal-actions button { flex:1; padding:11px; border-radius:10px; border:none; font-family:'DM Sans',sans-serif; font-weight:600; font-size:13px; cursor:pointer; }
     .btn-cancel       { background:var(--surfaceL); color:var(--textS); }
-    .btn-confirm-blue { background:var(--blue);  color:#fff; }
-    .btn-confirm-red  { background:var(--red);   color:#fff; }
-    .btn-confirm-green{ background:var(--green); color:#fff; }
+    .btn-confirm-blue { background:var(--blue);  color:#071a33; }
+    .btn-confirm-red  { background:var(--red);   color:#2b0606; }
+    .btn-confirm-green{ background:var(--green); color:#06240f; }
 
     /* Toast */
-    .toast { position:fixed; bottom:90px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--surfaceL); border:1px solid var(--border); border-radius:10px; padding:10px 20px; font-size:13px; z-index:300; opacity:0; transition:all .3s; white-space:nowrap; }
+    .toast { position:fixed; bottom:90px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--surfaceL); border:1px solid var(--border); border-radius:10px; padding:10px 20px; font-size:13px; z-index:300; opacity:0; pointer-events:none; transition:all .3s; width:max-content; max-width:calc(100vw - 32px); text-align:center; }
     .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
     .spinner { display:inline-block; width:14px; height:14px; border:2px solid rgba(255,255,255,.3); border-top-color:#fff; border-radius:50%; animation:spin .6s linear infinite; vertical-align:middle; }
     @keyframes spin { to { transform:rotate(360deg); } }
@@ -230,7 +245,7 @@
     /* Day checkboxes */
     .day-checkboxes { display: flex; gap: 8px; flex-wrap: wrap; }
     .day-check { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
-    .day-check input[type=checkbox] { display: none; }
+    .day-check input[type=checkbox] { position: absolute; opacity: 0; width: 1px; height: 1px; }
     .day-check span {
       width: 36px; height: 36px; border-radius: 10px;
       background: var(--surfaceL); border: 1px solid var(--border);
@@ -249,33 +264,19 @@
     .rec-icon { width: 38px; height: 38px; border-radius: 10px; background: rgba(251,146,60,.1); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
     .rec-info { flex: 1; min-width: 0; }
     .rec-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rec-meta { font-size: 10px; color: var(--textM); margin-top: 3px; }
+    .rec-meta { font-size: 11px; color: var(--textM); margin-top: 3px; }
     .rec-days { display: flex; gap: 3px; margin-top: 5px; flex-wrap: wrap; }
     .rec-day-pill {
-      font-size: 9px; font-weight: 600; padding: 2px 6px;
+      font-size: 10px; font-weight: 600; padding: 2px 6px;
       border-radius: 6px; background: rgba(168,85,247,.15);
       color: var(--purpleP); border: 1px solid rgba(168,85,247,.25);
     }
     .rec-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
     .rec-amount { font-size: 14px; font-weight: 700; color: var(--orange); }
 
-    /* Period badge (read-only) */
-    .period-badge {
-      background: rgba(168,85,247,.12);
-      border: 1px solid rgba(168,85,247,.3);
-      color: var(--purpleP);
-      border-radius: 20px;
-      padding: 5px 16px;
-      font-size: 13px;
-      font-weight: 600;
-      white-space: nowrap;
-      -webkit-user-select: none;
-      user-select: none;  
-    }
-
-
     /* Page titles */
     .page-title { font-family:'Syne',sans-serif; font-size:22px; font-weight:800; margin-bottom:20px; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } }
   </style>
 </head>
 <body>
@@ -289,7 +290,12 @@
     </div>
   </div>
 
-  <div class="main">
+  <div class="load-state" id="load-state">
+    <p id="load-text" role="status">Cargando tus datos…</p>
+    <button id="load-retry" data-action="reload" hidden>Reintentar</button>
+  </div>
+
+  <div class="main" id="app-main" hidden>
 
     <!-- ══ VIEW: HOME ══ -->
     <div class="view active" id="view-home">
@@ -316,7 +322,7 @@
             <span id="stat-saved" style="color:var(--blue)">$0</span>
           </div>
           <div class="stat-item">
-            <label>% Gastado</label>
+            <label>% Usado</label>
             <span id="stat-pct" style="color:var(--purpleP)">0%</span>
           </div>
         </div>
@@ -327,6 +333,8 @@
           <div class="progress-label" id="progress-label"></div>
         </div>
         <button class="money-alert" id="money-alert" data-action="openMoneyModal">¿Te queda dinero? Regístralo aquí 💰</button>
+        <button class="carry-over" id="carry-over" data-action="handleCarryOver"></button>
+        <p class="pending-info" id="pending-info" hidden></p>
       </div>
 
       <div class="quick-actions">
@@ -342,7 +350,7 @@
       </div>
 
       <div class="card">
-        <div class="card-title">📅 Gasto por día</div>
+        <div class="card-title">📅 Gasto por día de la semana</div>
         <div class="day-bars" id="day-bars"></div>
       </div>
 
@@ -370,17 +378,17 @@
       </div>
 
       <div class="form-group">
-        <label>Monto (COP)</label>
-        <input type="number" id="add-amount" placeholder="Ej: 50000" min="1" />
+        <label for="add-amount">Monto (COP)</label>
+        <input type="text" class="money" id="add-amount" placeholder="Ej: 50.000" inputmode="numeric" autocomplete="off" />
       </div>
 
       <div class="form-group">
-        <label>Descripción (opcional)</label>
-        <input type="text" id="add-desc" placeholder="¿En qué?" />
+        <label for="add-desc">Descripción (opcional)</label>
+        <input type="text" id="add-desc" maxlength="200" placeholder="¿En qué?" />
       </div>
 
       <div class="form-group" id="cat-group">
-        <label>Categoría</label>
+        <label for="add-category">Categoría</label>
         <select class="full" id="add-category" title="Categoría del gasto">
           <option>🍔 Comida</option>
           <option>🚌 Transporte</option>
@@ -399,43 +407,40 @@
       </div>
 
       <div class="form-group" id="saving-group" style="display:none">
-        <label>¿A qué ahorro lo asignas?</label>
+        <label for="add-saving-goal">¿A qué ahorro lo asignas?</label>
         <select class="full" id="add-saving-goal" title="Meta de ahorro">
           <option value="">— Sin asignar —</option>
         </select>
       </div>
 
-      <div class="form-group" id="day-group">
-        <label>Día</label>
-        <select class="full" id="add-day" title="Día de la semana">
-          <option>Lunes</option><option>Martes</option><option>Miércoles</option>
-          <option>Jueves</option><option>Viernes</option><option>Sábado</option><option>Domingo</option>
-        </select>
+      <div class="form-group">
+        <label for="add-date">Fecha</label>
+        <input type="date" id="add-date" />
       </div>
 
-      <button class="btn-submit expense" id="btn-submit" data-action="handleAdd">Registrar gasto</button>
+      <button class="btn-submit expense" id="btn-submit" data-primary data-action="handleAdd">Registrar gasto</button>
     </div>
 
     <!-- ══ VIEW: RECURRING ══ -->
     <div class="view" id="view-recurring">
       <h2 class="page-title">📋 Lista de gastos</h2>
-      <p class="recurring-hint">Gastos que se generan automáticamente según su frecuencia cada vez que abres la app.</p>
+      <p class="recurring-hint">Tus gastos fijos: arriendo, transporte, recibos… Se registran solos cuando llega su día, y mientras tanto ves en Inicio cuánto te falta por pagar.</p>
 
       <!-- Form nueva recurrencia -->
       <div class="card" id="rec-form-card">
-        <div class="card-title">➕ Nuevo gasto recurrente</div>
+        <div class="card-title" id="rec-form-title">➕ Nuevo gasto recurrente</div>
 
         <div class="form-group">
-          <label>Nombre del gasto</label>
+          <label for="rec-name">Nombre del gasto</label>
           <input type="text" id="rec-name" placeholder="Ej: Transporte, Almuerzo..." maxlength="50" />
         </div>
         <div class="form-group">
-          <label>Monto (COP)</label>
-          <input type="number" id="rec-amount" placeholder="Ej: 3300" min="1" />
+          <label for="rec-amount">Monto (COP)</label>
+          <input type="text" class="money" id="rec-amount" placeholder="Ej: 3.300" inputmode="numeric" autocomplete="off" />
         </div>
         <div class="form-group">
-          <label>Categoría</label>
-          <select class="full" id="rec-category" title="Categoría">
+          <label for="rec-category">Categoría</label>
+          <select class="full" id="rec-category" title="Categoría" data-change="onRecCategoryChange">
             <option>🍔 Comida</option>
             <option>🚌 Transporte</option>
             <option>🏠 Arriendo</option>
@@ -452,14 +457,19 @@
           </select>
         </div>
         <div class="form-group">
-          <label>Frecuencia</label>
+          <label for="rec-frequency">¿Cada cuánto lo pagas?</label>
           <select class="full" id="rec-frequency" title="Frecuencia" data-change="onRecFreqChange">
-            <option value="daily">Diario (elige días)</option>
-            <option value="weekly">Una vez por período</option>
           </select>
         </div>
 
-        <!-- Selector de días (solo para frecuencia diaria) -->
+        <!-- Pago mensual: en qué quincena o qué día -->
+        <div class="form-group" id="rec-monthday-group" style="display:none">
+          <label id="rec-monthday-label" for="rec-monthday">¿En qué quincena lo pagas?</label>
+          <select class="full" id="rec-monthday"></select>
+          <p class="field-hint" id="rec-monthday-hint"></p>
+        </div>
+
+        <!-- Selector de días de la semana -->
         <div class="form-group" id="rec-days-group">
           <label>¿Qué días aplica?</label>
           <div class="day-checkboxes">
@@ -473,7 +483,8 @@
           </div>
         </div>
 
-        <button class="btn-submit income" data-action="handleAddRecurring">Agregar a la lista</button>
+        <button class="btn-submit income" id="rec-submit" data-primary data-action="handleAddRecurring">Agregar a la lista</button>
+        <button class="btn-link" id="rec-cancel" data-action="cancelEditRecurring" hidden>Cancelar edición</button>
       </div>
 
       <!-- Lista de recurrentes activos -->
@@ -511,10 +522,14 @@
         <div class="card-title">📆 Período de registro</div>
         <div class="setting-row">
           <div>
-            <div class="setting-label">¿Cada cuánto recibes tu sueldo?</div>
-            <div class="setting-sub">Definido al crear la cuenta</div>
+            <label class="setting-label" for="period-type">¿Cada cuánto recibes tu sueldo?</label>
+            <div class="setting-sub">Si lo cambias, tus movimientos se reagrupan solos.</div>
           </div>
-          <div class="period-badge" id="period-badge">—</div>
+          <select id="period-type" data-change="onPayPeriodChange">
+            <option value="weekly">Semanal</option>
+            <option value="biweekly">Quincenal</option>
+            <option value="monthly">Mensual</option>
+          </select>
         </div>
       </div>
 
@@ -524,9 +539,16 @@
       </div>
 
       <div class="card settings-section">
+        <div class="card-title">💾 Copia de tus datos</div>
+        <button class="btn-secondary" data-action="handleExport">Descargar movimientos (Excel / CSV)</button>
+      </div>
+
+      <div class="card settings-section">
         <div class="card-title">⚠️ Zona peligrosa</div>
         <button class="btn-danger" data-action="confirmClearAll">Borrar todos mis datos</button>
       </div>
+
+      <p class="settings-links"><a href="privacidad.html">Privacidad</a> · <a href="terminos.html">Condiciones</a></p>
     </div>
 
   </div>
@@ -542,35 +564,36 @@
 
   <!-- Modal: Agregar sueldo -->
   <div class="modal-overlay" id="modal-salary">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <h3>💵 Agregar sueldo</h3>
-      <p>¿Cuánto recibiste en este período?</p>
+      <p>¿Cuánto recibiste? Se registra con la fecha de hoy.</p>
       <div class="form-group">
-        <input type="number" id="salary-amount" placeholder="Ingresa la cantidad" min="1" />
+        <label for="salary-amount">Monto (COP)</label>
+        <input type="text" class="money" id="salary-amount" placeholder="Ej: 1.200.000" inputmode="numeric" autocomplete="off" />
       </div>
       <div class="form-group">
-        <label>Descripción (opcional)</label>
-        <input type="text" id="salary-desc" placeholder="Ej: Sueldo enero" />
+        <label for="salary-desc">Descripción (opcional)</label>
+        <input type="text" id="salary-desc" maxlength="200" placeholder="Ej: Sueldo enero" />
       </div>
       <div class="modal-actions">
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-salary">Cancelar</button>
-        <button class="btn-confirm-green" data-action="handleSalary">Registrar</button>
+        <button data-primary class="btn-confirm-green" data-action="handleSalary">Registrar</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: ¿Te queda dinero? (el balance no alcanza) -->
   <div class="modal-overlay" id="modal-money">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <h3>💰 ¿Te queda dinero?</h3>
       <p id="money-msg"></p>
       <div class="form-group">
         <label for="money-amount">¿Cuánto dinero quieres agregar?</label>
-        <input type="number" id="money-amount" placeholder="Ej: 50000" min="1" inputmode="numeric" />
+        <input type="text" class="money" id="money-amount" placeholder="Ej: 50.000" inputmode="numeric" autocomplete="off" />
       </div>
       <div class="modal-actions">
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-money">Cancelar</button>
-        <button class="btn-confirm-green" id="money-ok" data-action="handleMoney">Agregar</button>
+        <button data-primary class="btn-confirm-green" id="money-ok" data-action="handleMoney">Agregar</button>
       </div>
       <button class="btn-link" id="money-skip" data-action="skipMoney">Registrar el gasto sin agregar dinero</button>
     </div>
@@ -578,22 +601,23 @@
 
   <!-- Modal: Nueva meta de ahorro -->
   <div class="modal-overlay" id="modal-new-goal">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <h3>🏦 Nueva meta de ahorro</h3>
       <p>Dale un nombre a este ahorro (ej: Nevera, Casa, Vacaciones)</p>
       <div class="form-group">
+        <label for="goal-name">Nombre</label>
         <input type="text" id="goal-name" placeholder="Nombre del ahorro" maxlength="40" />
       </div>
       <div class="modal-actions">
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-new-goal">Cancelar</button>
-        <button class="btn-confirm-blue" data-action="handleNewGoal">Crear</button>
+        <button data-primary class="btn-confirm-blue" data-action="handleNewGoal">Crear</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: Período de sueldo (primera vez con Google; no se cierra tocando fuera) -->
   <div class="modal-overlay" id="modal-period" data-locked>
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <h3>👋 ¡Bienvenido a MiPlata!</h3>
       <p>¿Cada cuánto recibes tu sueldo? Así agrupamos tus movimientos.</p>
       <div class="form-group">
@@ -611,7 +635,7 @@
 
   <!-- Modal: Confirmar acción -->
   <div class="modal-overlay" id="modal-confirm">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <h3 id="modal-title">¿Confirmar?</h3>
       <p id="modal-msg">Esta acción no se puede deshacer.</p>
       <div class="modal-actions">
@@ -622,10 +646,11 @@
   </div>
 
   <!-- Toast -->
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
   <script src="js/config.js"></script>
+  <script src="js/periods.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
