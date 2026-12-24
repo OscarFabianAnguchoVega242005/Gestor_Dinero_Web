@@ -1,26 +1,10 @@
 // js/auth.js
+// Google entrega el acceso directamente a esta página y Supabase lo valida,
+// así el usuario ve nuestro dominio y no el de Supabase.
 
-// Al volver de Google, Supabase deja ?code=... (éxito) o ?error=... en la URL.
-// Se guarda antes de que getSession() procese y limpie la URL.
-const returnParams = new URLSearchParams(window.location.search);
-const hashParams   = new URLSearchParams(window.location.hash.slice(1));
-
-(async () => {
-  const { data: { session } } = await _supabase.auth.getSession();
-  if (session) { window.location.replace('index.html'); return; }
-
-  const oauthError = returnParams.get('error') || hashParams.get('error');
-  if (oauthError || returnParams.has('code')) {
-    console.error('OAuth:', oauthError, returnParams.get('error_description') || hashParams.get('error_description'));
-    showMsg(
-      oauthError === 'access_denied'
-        ? 'Cancelaste el acceso con Google.'
-        : 'No se pudo entrar con Google. Inténtalo de nuevo.',
-      'error'
-    );
-    history.replaceState(null, '', window.location.pathname);
-  }
-})();
+// ID público del cliente OAuth (no es secreto). Cada dominio desde el que se use
+// debe estar en Google Cloud → Clientes → Orígenes autorizados de JavaScript.
+const GOOGLE_CLIENT_ID = '809492001127-8pg1fm8n1kajvn18u3s8cvin1c9uc94n.apps.googleusercontent.com';
 
 function showMsg(text, type) {
   const el = document.getElementById('msg');
@@ -28,36 +12,57 @@ function showMsg(text, type) {
   el.className = `msg ${type}`;
 }
 
-function clearMsg() {
-  const el = document.getElementById('msg');
-  el.className = 'msg';
-  el.textContent = '';
+// Google recibe el hash y Supabase el valor original: así un token robado
+// de otra sesión no se puede reutilizar.
+async function createNonce() {
+  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const hash  = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce));
+  return { nonce, hashed: hex(new Uint8Array(hash)) };
 }
 
-function setGoogleLoading(loading) {
-  document.getElementById('btn-google').disabled = loading;
-  document.getElementById('google-label').textContent = loading ? 'Abriendo Google...' : 'Continuar con Google';
-}
+// Se escucha desde el arranque: la etiqueta de Google va justo después de este script.
+const googleReady = new Promise((resolve, reject) => {
+  window.onGoogleLibraryLoad = resolve;
+  // "error" no burbujea, pero sí se captura desde window
+  window.addEventListener('error', e => {
+    if (e.target?.id === 'gsi-script') reject(new Error('gsi no cargó'));
+  }, true);
+  setTimeout(() => reject(new Error('gsi tardó demasiado')), 15000);
+});
+googleReady.catch(() => {}); // el error se muestra en startAuth()
 
-async function handleGoogle() {
-  setGoogleLoading(true); clearMsg();
-  const { error } = await _supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: {
-      // Funciona igual en local, previews y producción. Cada dominio debe estar
-      // en Supabase → Authentication → URL Configuration → Redirect URLs.
-      redirectTo: new URL('auth.html', window.location.href).href,
+async function startAuth() {
+  const { data: { session } } = await _supabase.auth.getSession();
+  if (session) { window.location.replace('index.html'); return; }
+
+  const { nonce, hashed } = await createNonce();
+  await googleReady;
+
+  google.accounts.id.initialize({
+    client_id: GOOGLE_CLIENT_ID,
+    nonce: hashed,
+    callback: async ({ credential }) => {
+      showMsg('Entrando...', 'success');
+      const { error } = await _supabase.auth.signInWithIdToken({ provider: 'google', token: credential, nonce });
+      if (error) {
+        console.error('signInWithIdToken:', error);
+        showMsg('No se pudo entrar con Google. Inténtalo de nuevo.', 'error');
+        return;
+      }
+      window.location.replace('index.html');
     },
   });
-  if (error) { showMsg('No se pudo abrir Google. Inténtalo de nuevo.', 'error'); setGoogleLoading(false); }
+
+  const box = document.getElementById('google-btn');
+  google.accounts.id.renderButton(box, {
+    type: 'standard', theme: 'outline', size: 'large', text: 'continue_with',
+    shape: 'rectangular', logo_alignment: 'center', locale: 'es',
+    width: Math.min(box.clientWidth, 400),
+  });
 }
 
-// Si se vuelve con el botón "atrás" desde Google, el botón no debe quedar bloqueado
-window.addEventListener('pageshow', (e) => { if (e.persisted) setGoogleLoading(false); });
-
-// Eventos (sin manejadores inline, compatible con CSP)
-const AUTH_ACTIONS = { handleGoogle };
-document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-action]');
-  if (el && Object.hasOwn(AUTH_ACTIONS, el.dataset.action)) AUTH_ACTIONS[el.dataset.action]();
+startAuth().catch(err => {
+  console.error('auth:', err);
+  showMsg('No se pudo cargar el acceso con Google. Revisa tu conexión o el bloqueador de anuncios y recarga la página.', 'error');
 });

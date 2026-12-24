@@ -15,8 +15,11 @@ Control financiero personal. HTML, CSS y JavaScript sin framework, con Supabase 
 
 ## Login con Google (único método de acceso)
 
-- **Supabase → Authentication → URL Configuration**
-  - Site URL: `https://TU-DOMINIO.vercel.app`
-  - Redirect URLs: `https://TU-DOMINIO.vercel.app/auth.html` y `http://localhost:3000/**`
-- **Google Cloud → Credentials → cliente OAuth → Authorized redirect URIs**
-  - `https://TU-PROYECTO.supabase.co/auth/v1/callback`
+La página usa Google Identity Services y pasa el token a Supabase (`signInWithIdToken`).
+El ID de cliente (público) está en `js/auth.js`.
+
+- **Google Cloud → Google Auth Platform → Clientes → Orígenes autorizados de JavaScript**
+  - `https://miplataapp.vercel.app`, `http://localhost:3000` y `http://localhost`
+  - Un dominio nuevo hay que agregarlo aquí. Los previews de Vercel no permiten entrar.
+- **Supabase → Authentication → Sign In / Providers → Google**
+  - El mismo ID de cliente y su secreto.
