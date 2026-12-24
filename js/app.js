@@ -31,6 +31,7 @@ async function init() {
       full_name:    profile.full_name || currentUser.email,
       pay_period:   ['weekly', 'biweekly', 'monthly'].includes(profile.pay_period) ? profile.pay_period : 'weekly',
       budgets:      { ...profile.budgets },      // límite de gasto por categoría en cada período
+      budget_notes: { ...profile.budget_notes }, // descripción opcional de cada límite
       goal_targets: { ...profile.goal_targets }, // cuánto se quiere ahorrar en cada meta
     };
     document.getElementById('user-name').textContent = userProfile.full_name;
@@ -58,7 +59,7 @@ async function init() {
   }
 }
 
-// Preferencias en el perfil de la cuenta: pay_period, budgets o goal_targets
+// Preferencias en el perfil de la cuenta: pay_period, budgets, budget_notes o goal_targets
 async function saveProfile(changes) {
   const { error } = await _supabase.auth.updateUser({ data: changes });
   if (error) { console.error('saveProfile:', error); showToast('No se pudo guardar, inténtalo de nuevo', 'var(--red)'); return false; }
@@ -395,6 +396,7 @@ function renderCategories(txns, totalExpense) {
 
   document.getElementById('cat-list').innerHTML = entries.map(([cat, amt]) => {
     const limit = budgets[cat];
+    const description = limit && userProfile.budget_notes[cat];
     const pct   = limit ? Math.round((amt / limit) * 100) : totalExpense ? Math.round((amt / totalExpense) * 100) : 0;
     const level = !limit ? '' : pct > 100 ? 'over' : pct >= 80 ? 'near' : 'fine';
     const note  = !limit ? '' : amt > limit ? `Te pasaste por ${formatCOP(amt - limit)}` : `Te quedan ${formatCOP(limit - amt)} (${pct}% usado)`;
@@ -402,6 +404,7 @@ function renderCategories(txns, totalExpense) {
       <button class="cat-row" data-action="openBudgetModal" data-arg="${esc(cat)}" aria-label="Límite de ${esc(cat)}">
         <span class="cat-row-top"><span class="cat-name">${esc(cat)}</span><span class="cat-amt">${formatCOP(amt)}${limit ? `<small> / ${formatCOP(limit)}</small>` : ''}</span></span>
         <span class="cat-fill"><span class="cat-inner ${level}" style="width:${Math.min(100, pct)}%"></span></span>
+        ${description ? `<span class="cat-note">📝 ${esc(description)}</span>` : ''}
         ${note ? `<span class="cat-note ${level}">${note}</span>` : ''}
       </button>`;
   }).join('') || '<div class="empty-state">Aquí verás en qué gastas</div>';
@@ -423,7 +426,9 @@ function openBudgetModal(category) {
 }
 
 function onBudgetCategoryChange() {
-  const limit = userProfile.budgets[document.getElementById('budget-category').value];
+  const category = document.getElementById('budget-category').value;
+  const limit = userProfile.budgets[category];
+  document.getElementById('budget-desc').value = userProfile.budget_notes[category] || '';
   document.getElementById('budget-amount').value = limit ? limit.toLocaleString('es-CO') : '';
   document.getElementById('budget-remove').hidden = !limit;
 }
@@ -431,16 +436,22 @@ function onBudgetCategoryChange() {
 async function handleBudget() {
   const amount = readMoney('budget-amount');
   if (!amount) return;
-  await saveBudgets({ ...userProfile.budgets, [document.getElementById('budget-category').value]: amount }, '🎯 Límite guardado');
+  const category = document.getElementById('budget-category').value;
+  const { [category]: _, ...notes } = userProfile.budget_notes;
+  const description = document.getElementById('budget-desc').value.trim();
+  if (description) notes[category] = description;
+  await saveBudgets({ ...userProfile.budgets, [category]: amount }, notes, '🎯 Límite guardado');
 }
 
 async function removeBudget() {
-  const { [document.getElementById('budget-category').value]: _, ...rest } = userProfile.budgets;
-  await saveBudgets(rest, 'Límite quitado');
+  const category = document.getElementById('budget-category').value;
+  const { [category]: _limit, ...budgets } = userProfile.budgets;
+  const { [category]: _note, ...notes } = userProfile.budget_notes;
+  await saveBudgets(budgets, notes, 'Límite quitado');
 }
 
-async function saveBudgets(budgets, message) {
-  if (!await saveProfile({ budgets })) return;
+async function saveBudgets(budgets, budget_notes, message) {
+  if (!await saveProfile({ budgets, budget_notes })) return;
   closeModal('modal-budget');
   renderAll();
   showToast(message, 'var(--purpleP)');

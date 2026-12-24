@@ -98,7 +98,7 @@
     /* Category rows */
     .cat-row { display:block; width:100%; margin-bottom:14px; padding:0; background:none; border:none; color:var(--textP); font-family:'DM Sans',sans-serif; text-align:left; cursor:pointer; }
     .cat-row small { color:var(--textM); font-weight:500; }
-    .cat-note { display:block; margin-top:4px; font-size:11px; color:var(--textM); }
+    .cat-note { display:block; overflow-wrap:anywhere; margin-top:4px; font-size:11px; color:var(--textM); }
     .cat-note.near { color:var(--orange); }
     .cat-note.over { color:var(--red); font-weight:600; }
     .cat-inner.fine { background:var(--green); }
@@ -679,6 +679,10 @@
       <div class="form-group">
         <label for="budget-amount">Límite (COP)</label>
         <input type="text" class="money" id="budget-amount" placeholder="Ej: 200.000" inputmode="numeric" autocomplete="off" />
+      </div>
+      <div class="form-group">
+        <label for="budget-desc">Descripción (opcional)</label>
+        <input type="text" id="budget-desc" maxlength="80" placeholder="Ej: Solo almuerzos del trabajo" />
       </div>
       <div class="modal-actions">
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-budget">Cancelar</button>
