@@ -246,6 +246,8 @@ function renderAll() {
     pw.style.display = 'none';
   }
 
+  document.getElementById('money-alert').classList.toggle('show', balance < 0 && selectedKey === getCurrentPeriodKey());
+
   renderDayBars(txns);
   renderCategories(txns, expense);
   renderTxList(txns);
@@ -498,11 +500,7 @@ async function handleAdd() {
     goalId   = document.getElementById('add-saving-goal').value || null;
   }
 
-  const btn = document.getElementById('btn-submit');
-  btn.innerHTML = '<span class="spinner"></span>';
-  btn.disabled  = true;
-
-  const { data, error } = await _supabase.from('transactions').insert([{
+  const movement = {
     user_id:      currentUser.id,
     type:         currentType,
     amount,
@@ -512,14 +510,28 @@ async function handleAdd() {
     period_key:   getCurrentPeriodKey(),
     goal_id:      goalId,
     recurring_id: null,
-  }]).select().single();
+  };
+
+  // No alcanza: se pregunta antes de dejar el balance en negativo
+  if (currentType !== 'income' && amount > currentBalance()) { openMoneyModal(movement); return; }
+  await saveMovement([movement]);
+}
+
+// Guarda uno o más movimientos juntos: o entran todos o ninguno.
+async function saveMovement(rows) {
+  const type = rows[rows.length - 1].type;
+  const btn  = document.getElementById('btn-submit');
+  btn.innerHTML = '<span class="spinner"></span>';
+  btn.disabled  = true;
+
+  const { data, error } = await _supabase.from('transactions').insert(rows).select();
 
   btn.disabled = false;
   setType(currentType);
 
-  if (error) { showToast('Error al guardar', 'var(--red)'); return; }
+  if (error) { showToast('Error al guardar', 'var(--red)'); return false; }
 
-  transactions.unshift(data);
+  transactions.unshift(...[...data].reverse());
   document.getElementById('add-amount').value = '';
   document.getElementById('add-desc').value   = '';
   selectedKey = getCurrentPeriodKey();
@@ -527,12 +539,75 @@ async function handleAdd() {
   buildSavingGoalSelect();
   renderAll();
   showToast(
-    currentType === 'expense' ? '✅ Gasto registrado'   :
-    currentType === 'income'  ? '✅ Ingreso registrado' : '✅ Ahorro registrado',
-    currentType === 'saving'  ? 'var(--blue)'  :
-    currentType === 'income'  ? 'var(--green)' : 'var(--textP)'
+    type === 'expense' ? '✅ Gasto registrado'   :
+    type === 'income'  ? '✅ Ingreso registrado' : '✅ Ahorro registrado',
+    type === 'saving'  ? 'var(--blue)'  :
+    type === 'income'  ? 'var(--green)' : 'var(--textP)'
   );
   switchView('home');
+  return true;
+}
+
+// ── ¿Te queda dinero? ─────────────────────────────────────
+
+let pendingMovement = null; // gasto o ahorro que espera a que se agregue dinero
+
+function currentBalance() {
+  return periodTxns(getCurrentPeriodKey())
+    .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
+}
+
+function formatExact(n) { return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-CO'); }
+
+function openMoneyModal(movement) {
+  pendingMovement = movement || null;
+  const balance = currentBalance();
+  const what    = pendingMovement?.type === 'saving' ? 'ahorrar' : 'gastar';
+  document.getElementById('money-msg').textContent = pendingMovement
+    ? `Quieres ${what} ${formatExact(movement.amount)} y tu balance es ${formatExact(balance)}. Te faltan ${formatExact(movement.amount - balance)}.`
+    : `Tu balance es ${formatExact(balance)}. Si tienes más dinero, agrégalo para ponerte al día.`;
+  document.getElementById('money-amount').value = '';
+  document.getElementById('money-ok').textContent =
+    !pendingMovement ? 'Agregar' : what === 'ahorrar' ? 'Agregar y ahorrar' : 'Agregar y registrar';
+  // Un gasto puede ser real aunque no se haya anotado el ingreso; ahorrar lo que no hay, no.
+  document.getElementById('money-skip').style.display = pendingMovement?.type === 'expense' ? 'block' : 'none';
+  openModal('modal-money');
+  document.getElementById('money-amount').focus();
+}
+
+async function submitMoney(rows) {
+  const buttons = [document.getElementById('money-ok'), document.getElementById('money-skip')];
+  buttons.forEach(b => { b.disabled = true; });
+  const saved = await saveMovement(rows);
+  buttons.forEach(b => { b.disabled = false; });
+  if (saved) closeModal('modal-money');
+}
+
+async function handleMoney() {
+  const amount = parseInt(document.getElementById('money-amount').value);
+  if (isNaN(amount) || amount <= 0) return showToast('Ingresa una cantidad válida', 'var(--red)');
+
+  if (pendingMovement?.type === 'saving') {
+    const missing = pendingMovement.amount - currentBalance();
+    if (amount < missing) return showToast(`Para ese ahorro te faltan ${formatExact(missing)}`, 'var(--red)');
+  }
+
+  const income = {
+    user_id:      currentUser.id,
+    type:         'income',
+    amount,
+    description:  'Dinero agregado',
+    category:     '💰 Ingreso',
+    week_day:     DAYS[todayDayIndex()],
+    period_key:   getCurrentPeriodKey(),
+    goal_id:      null,
+    recurring_id: null,
+  };
+  await submitMoney(pendingMovement ? [income, pendingMovement] : [income]);
+}
+
+async function skipMoney() {
+  if (pendingMovement?.type === 'expense') await submitMoney([pendingMovement]);
 }
 
 // ── Gastos recurrentes ────────────────────────────────────
@@ -783,7 +858,8 @@ document.addEventListener('click', e => {
 const ACTIONS = {
   handleLogout, openSalaryModal, switchView, setType, handleAdd,
   handleAddRecurring, openNewGoalModal, confirmClearAll, closeModal,
-  handleSalary, handleNewGoal,
+  handleSalary, handleNewGoal, handleMoney, skipMoney,
+  openMoneyModal: () => openMoneyModal(),
   quickExpense: () => { switchView('add'); setType('expense'); },
 };
 const CHANGE_ACTIONS = { onPeriodChange, onRecFreqChange };

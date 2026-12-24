@@ -206,6 +206,9 @@
     .modal-overlay.open .modal { transform:translateY(0); }
     .modal h3 { font-size:16px; font-weight:700; margin-bottom:8px; }
     .modal p  { font-size:13px; color:var(--textS); margin-bottom:20px; }
+    .money-alert { display:none; width:100%; margin-top:16px; padding:12px; border-radius:12px; border:1px solid rgba(248,113,113,.35); background:rgba(248,113,113,.12); color:var(--textP); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; }
+    .money-alert.show { display:block; }
+    .btn-link { display:block; width:100%; margin-top:14px; background:none; border:none; color:var(--textS); font-family:'DM Sans',sans-serif; font-size:12px; text-decoration:underline; cursor:pointer; }
     .modal-actions { display:flex; gap:10px; margin-top:16px; }
     .modal-actions button { flex:1; padding:11px; border-radius:10px; border:none; font-family:'DM Sans',sans-serif; font-weight:600; font-size:13px; cursor:pointer; }
     .btn-cancel       { background:var(--surfaceL); color:var(--textS); }
@@ -323,6 +326,7 @@
           </div>
           <div class="progress-label" id="progress-label"></div>
         </div>
+        <button class="money-alert" id="money-alert" data-action="openMoneyModal">¿Te queda dinero? Regístralo aquí 💰</button>
       </div>
 
       <div class="quick-actions">
@@ -552,6 +556,23 @@
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-salary">Cancelar</button>
         <button class="btn-confirm-green" data-action="handleSalary">Registrar</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal: ¿Te queda dinero? (el balance no alcanza) -->
+  <div class="modal-overlay" id="modal-money">
+    <div class="modal">
+      <h3>💰 ¿Te queda dinero?</h3>
+      <p id="money-msg"></p>
+      <div class="form-group">
+        <label for="money-amount">¿Cuánto dinero quieres agregar?</label>
+        <input type="number" id="money-amount" placeholder="Ej: 50000" min="1" inputmode="numeric" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" data-action="closeModal" data-arg="modal-money">Cancelar</button>
+        <button class="btn-confirm-green" id="money-ok" data-action="handleMoney">Agregar</button>
+      </div>
+      <button class="btn-link" id="money-skip" data-action="skipMoney">Registrar el gasto sin agregar dinero</button>
     </div>
   </div>
 
