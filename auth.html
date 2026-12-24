@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/ https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MiPlata — Acceder</title>
@@ -145,8 +145,19 @@
       letter-spacing: 0.04em;
     }
 
-    /* El botón lo dibuja Google; se reserva su alto para que la tarjeta no salte */
-    .google-btn { min-height: 44px; display: flex; justify-content: center; color-scheme: light; animation: fadeUp .5s .3s both; }
+    .btn {
+      width: 100%; padding: 14px; border: none; border-radius: 12px;
+      font-family: 'DM Sans', sans-serif; font-size: 15px; font-weight: 600;
+      cursor: pointer; transition: all .25s cubic-bezier(0.22, 1, 0.36, 1); margin-top: 8px;
+      animation: fadeUp .5s .5s both;
+    }
+    .btn-google {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      background: #fff; color: #1f1f1f; margin-top: 0;
+    }
+    .btn-google:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+    .btn-google:disabled { opacity: .6; cursor: not-allowed; transform: none; }
+    .btn-google svg { width: 18px; height: 18px; flex-shrink: 0; }
 
     .msg { margin-top: 14px; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: none; }
     .msg.error   { background: rgba(248,113,113,.12); color: var(--red);   border: 1px solid rgba(248,113,113,.25); display: block; animation: shake .4s; }
@@ -181,7 +192,15 @@
     <div class="logo-sub">Control financiero personal</div>
 
     <!-- Único acceso: Google (la cuenta se crea sola la primera vez) -->
-    <div class="google-btn" id="google-btn"></div>
+    <button class="btn btn-google" type="button" id="btn-google">
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+      </svg>
+      <span id="google-label">Continuar con Google</span>
+    </button>
     <div id="msg" class="msg"></div>
   </div>
 
@@ -190,6 +209,5 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
   <script src="js/config.js"></script>
   <script src="js/auth.js"></script>
-  <script src="https://accounts.google.com/gsi/client" id="gsi-script" async></script>
 </body>
 </html>
