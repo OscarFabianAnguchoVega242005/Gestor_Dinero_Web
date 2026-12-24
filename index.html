@@ -236,6 +236,8 @@
     .btn-secondary { width:100%; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--surfaceL); color:var(--textP); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; }
     .settings-links { text-align:center; font-size:12px; color:var(--textM); padding:6px 0 10px; }
     .settings-links a { color:var(--purpleP); }
+    .check-row { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--surfaceL); font-size:13px; line-height:1.4; cursor:pointer; }
+    .check-row input { width:20px; height:20px; flex-shrink:0; accent-color:var(--red); }
     .modal-actions { display:flex; gap:10px; margin-top:16px; }
     .modal-actions button { flex:1; padding:11px; border-radius:10px; border:none; font-family:'DM Sans',sans-serif; font-weight:600; font-size:13px; cursor:pointer; }
     .btn-cancel       { background:var(--surfaceL); color:var(--textS); }
@@ -728,6 +730,10 @@
     <div class="modal" role="dialog" aria-modal="true">
       <h3 id="modal-title">¿Confirmar?</h3>
       <p id="modal-msg">Esta acción no se puede deshacer.</p>
+      <label class="check-row" id="modal-check-row" hidden>
+        <input type="checkbox" id="modal-check" />
+        <span id="modal-check-label"></span>
+      </label>
       <div class="modal-actions">
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-confirm">Cancelar</button>
         <button class="btn-confirm-red" id="modal-ok">Confirmar</button>

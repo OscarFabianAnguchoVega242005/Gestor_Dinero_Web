@@ -709,9 +709,14 @@ async function handleEdit() {
 
 // Pide confirmación y ejecuta los borrados en orden. Si alguno falla, se recarga
 // todo para mostrar lo que de verdad quedó guardado.
-function confirmAction(title, message, doneMessage, buildDeletes) {
+// option (opcional): { label, run(marcada) } muestra una casilla y se ejecuta tras los borrados.
+function confirmAction(title, message, doneMessage, buildDeletes, option = null) {
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-msg').textContent   = message;
+  const check = document.getElementById('modal-check');
+  check.checked = false;
+  document.getElementById('modal-check-row').hidden = !option?.label;
+  document.getElementById('modal-check-label').textContent = option?.label || '';
   document.getElementById('modal-ok').onclick = async () => {
     closeModal('modal-confirm');
     let failed = false;
@@ -719,6 +724,7 @@ function confirmAction(title, message, doneMessage, buildDeletes) {
       const { error } = await query;
       if (error) { console.error('delete:', error); failed = true; break; }
     }
+    if (!failed && option) failed = !await option.run(check.checked);
     try {
       await Promise.all([loadTransactions(), loadSavingGoals(), loadRecurring()]);
     } catch (e) { console.error('reload:', e); failed = true; }
@@ -1093,7 +1099,12 @@ function confirmClearAll() {
     '¿Seguro? Se perderá TODO tu historial, ahorros y lista de recurrentes. Si quieres una copia, descárgala antes.',
     '🗑️ Datos eliminados',
     () => ['transactions', 'saving_goals', 'recurring_expenses']
-      .map(table => _supabase.from(table).delete().eq('user_id', currentUser.id)));
+      .map(table => _supabase.from(table).delete().eq('user_id', currentUser.id)),
+    {
+      label: Object.keys(userProfile.budgets).length ? 'Borrar también mis límites de gasto y sus descripciones' : '',
+      // Los objetivos son de metas que ya no existen: se limpian siempre
+      run: withLimits => saveProfile({ goal_targets: {}, ...(withLimits ? { budgets: {}, budget_notes: {} } : {}) }),
+    });
 }
 
 // ── Descargar copia ───────────────────────────────────────
