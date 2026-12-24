@@ -111,6 +111,8 @@
     .cat-inner { display:block; height:100%; background:linear-gradient(90deg,var(--purple),var(--purpleL)); border-radius:2px; transition:width .5s; }
 
     /* Transaction list */
+    .tx-day { font-size:12px; font-weight:600; color:var(--purpleP); margin:14px 0 2px; }
+    .tx-day:first-child { margin-top:0; }
     .tx-item { display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--surfaceL); animation:fadeUp .3s ease both; }
     .tx-item:last-child { border-bottom:none; }
     @keyframes fadeUp { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }

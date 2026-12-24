@@ -189,7 +189,11 @@ async function loadRecurring()    { recurringExpenses = await fetchAll('recurrin
 function setTransactions(rows) {
   const type = getPeriodType();
   rows.forEach(t => { if (t.created_at) t.period_key = getPeriodKey(new Date(t.created_at), type); });
-  transactions = rows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  // Del día más reciente al más antiguo, sin importar cuándo se anotó; dentro del día, lo último primero
+  transactions = rows
+    .map(t => ({ t, day: localISODate(movementDay(t)), time: new Date(t.created_at).getTime() }))
+    .sort((a, b) => b.day.localeCompare(a.day) || b.time - a.time)
+    .map(({ t }) => t);
 }
 
 function addTransactions(rows) { setTransactions([...transactions, ...rows]); }
@@ -251,11 +255,25 @@ function formatMoneyInput(input, pasted) {
 
 function todayDayIndex() { return DAYS.indexOf(weekDayName(new Date())); }
 
+// Día al que pertenece un movimiento. En datos antiguos solo se elegía el día de la
+// semana, así que puede no coincidir con created_at: se toma ese día de esa misma semana.
+function movementDay(t) {
+  const created = new Date(t.created_at);
+  const chosen  = DAYS.indexOf(t.week_day);
+  return chosen < 0 ? created : addDays(created, chosen - DAYS.indexOf(weekDayName(created)));
+}
+
 function movementDate(t) {
-  if (!t.created_at) return t.week_day;
-  const date = new Date(t.created_at);
-  // En datos antiguos el día elegido puede no coincidir con el de registro
-  return weekDayName(date) === t.week_day ? `${t.week_day.slice(0, 3)} ${shortDate(date)}` : t.week_day;
+  return t.created_at ? `${t.week_day.slice(0, 3)} ${shortDate(movementDay(t))}` : t.week_day;
+}
+
+function dayTitle(iso) {
+  const date  = parseISODate(iso);
+  const today = parseISODate(localISODate(new Date()));
+  const name  = `${weekDayName(date)} ${shortDate(date)}`;
+  if (iso === localISODate(today))              return `Hoy · ${name}`;
+  if (iso === localISODate(addDays(today, -1))) return `Ayer · ${name}`;
+  return name;
 }
 
 let toastTimer;
@@ -472,7 +490,11 @@ function renderTxList(txns) {
     document.getElementById('tx-list').innerHTML = '<div class="empty-state">Sin movimientos en este período</div>';
     return;
   }
+  let lastDay = '';
   document.getElementById('tx-list').innerHTML = txns.map(t => {
+    const day    = localISODate(movementDay(t));
+    const header = day === lastDay ? '' : `<h4 class="tx-day">${esc(dayTitle(day))}</h4>`;
+    lastDay = day;
     const isIncome = t.type === 'income';
     const isSaving = t.type === 'saving';
     const cls      = isIncome ? 'income' : isSaving ? 'saving' : 'expense';
@@ -481,11 +503,10 @@ function renderTxList(txns) {
     const goalName = isSavingMove(t) && t.goal_id
       ? (savingGoals.find(g => g.id === t.goal_id)?.name || '') : '';
     const meta = goalName
-      ? `${movementDate(t)} · ${goalName}`
-      : `${movementDate(t)} · ${t.category.split(' ').slice(1).join(' ')}`;
+      ? goalName : t.category.split(' ').slice(1).join(' ');
     const recTag = t.recurring_id
       ? ' <span style="font-size:9px;color:var(--orange);font-weight:600">🔄</span>' : '';
-    return `
+    return `${header}
       <div class="tx-item">
         <div class="tx-icon ${cls}">${esc(emoji)}</div>
         <button class="tx-info" data-action="openEditModal" data-arg="${esc(t.id)}" aria-label="Editar ${esc(t.description)}">
@@ -670,7 +691,7 @@ function openEditModal(id) {
   document.getElementById('edit-date-group').hidden = !!t.recurring_id;
   const date = document.getElementById('edit-date');
   date.max   = localISODate(new Date());
-  date.value = localISODate(new Date(t.created_at));
+  date.value = localISODate(movementDay(t));
   openModal('modal-edit');
 }
 
@@ -683,7 +704,7 @@ async function handleEdit() {
   if (isSavingMove(t))      changes.goal_id  = document.getElementById('edit-goal').value || null;
 
   const date = document.getElementById('edit-date').value;
-  if (!t.recurring_id && date !== localISODate(new Date(t.created_at))) {
+  if (!t.recurring_id && date !== localISODate(movementDay(t))) {
     if (!date || date > localISODate(new Date()) || date < '2000-01-01')
       return showToast('Elige una fecha de hoy o anterior', 'var(--red)');
     const { week_day, period_key, created_at } = buildMovement({}, date);
@@ -1118,7 +1139,7 @@ function handleExport() {
   };
   const types = { income: 'Ingreso', expense: 'Gasto', saving: 'Ahorro' };
   const lines = transactions.map(t => [
-    cell(t.created_at ? localISODate(new Date(t.created_at)) : ''), cell(isWithdrawal(t) ? 'Retiro de ahorro' : types[t.type]), cell(t.description),
+    cell(localISODate(movementDay(t))), cell(isWithdrawal(t) ? 'Retiro de ahorro' : types[t.type]), cell(t.description),
     cell(t.category), cell(savingGoals.find(g => g.id === t.goal_id)?.name), t.amount,
   ].join(';'));
   const csv = '\uFEFF' + ['Fecha;Tipo;Descripción;Categoría;Meta;Monto', ...lines].join('\r\n');
