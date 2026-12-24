@@ -96,12 +96,19 @@
     .day-name.today { color:var(--purpleP); font-weight:600; }
 
     /* Category rows */
-    .cat-row { margin-bottom:12px; }
+    .cat-row { display:block; width:100%; margin-bottom:14px; padding:0; background:none; border:none; color:var(--textP); font-family:'DM Sans',sans-serif; text-align:left; cursor:pointer; }
+    .cat-row small { color:var(--textM); font-weight:500; }
+    .cat-note { display:block; margin-top:4px; font-size:11px; color:var(--textM); }
+    .cat-note.near { color:var(--orange); }
+    .cat-note.over { color:var(--red); font-weight:600; }
+    .cat-inner.fine { background:var(--green); }
+    .cat-inner.near { background:var(--orange); }
+    .cat-inner.over { background:var(--red); }
     .cat-row-top { display:flex; justify-content:space-between; margin-bottom:4px; }
     .cat-name { font-size:13px; }
     .cat-amt  { font-size:13px; font-weight:700; color:var(--red); }
-    .cat-fill { height:4px; background:var(--surfaceL); border-radius:2px; overflow:hidden; }
-    .cat-inner { height:100%; background:linear-gradient(90deg,var(--purple),var(--purpleL)); border-radius:2px; transition:width .5s; }
+    .cat-fill { display:block; height:5px; background:var(--surfaceL); border-radius:2px; overflow:hidden; }
+    .cat-inner { display:block; height:100%; background:linear-gradient(90deg,var(--purple),var(--purpleL)); border-radius:2px; transition:width .5s; }
 
     /* Transaction list */
     .tx-item { display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--surfaceL); animation:fadeUp .3s ease both; }
@@ -111,9 +118,9 @@
     .tx-icon.income  { background:rgba(74,222,128,.1); }
     .tx-icon.expense { background:rgba(248,113,113,.1); }
     .tx-icon.saving  { background:rgba(96,165,250,.1); }
-    .tx-info { flex:1; min-width:0; }
-    .tx-desc { font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .tx-meta { font-size:11px; color:var(--textM); margin-top:2px; }
+    .tx-info { flex:1; min-width:0; background:none; border:none; padding:0; color:var(--textP); font-family:'DM Sans',sans-serif; text-align:left; cursor:pointer; }
+    .tx-desc { display:block; font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .tx-meta { display:block; font-size:11px; color:var(--textM); margin-top:2px; }
     .tx-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
     .tx-amount { font-size:14px; font-weight:700; }
     .tx-amount.income  { color:var(--green); }
@@ -136,7 +143,12 @@
     .saving-card-amount { font-family:'Syne',sans-serif; font-size:20px; font-weight:800; color:var(--blue); margin-bottom:4px; }
     .saving-card-count  { font-size:10px; color:var(--textM); }
     .saving-card-del { position:absolute; top:10px; right:10px; background:rgba(248,113,113,.1); border:none; color:var(--red); border-radius:8px; width:30px; height:30px; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background .2s; }
-    .saving-card-add { margin-top:10px; width:100%; padding:8px; border:none; border-radius:10px; background:rgba(96,165,250,.14); color:var(--blue); font-family:'DM Sans',sans-serif; font-size:12px; font-weight:600; cursor:pointer; }
+    .saving-card-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    .saving-card-actions button { flex:1 1 auto; padding:8px 6px; border:none; border-radius:10px; background:rgba(96,165,250,.14); color:var(--blue); font-family:'DM Sans',sans-serif; font-size:12px; font-weight:600; cursor:pointer; }
+    .goal-bar { height:6px; margin:6px 0; border-radius:3px; background:var(--surfaceL); overflow:hidden; }
+    .goal-bar > div { height:100%; border-radius:3px; background:var(--blue); }
+    .goal-bar > div.done { background:var(--green); }
+    .savings-empty { grid-column:1/-1; }
     .saving-card-del:hover { background:rgba(248,113,113,.25); }
     .btn-new-saving { width:100%; padding:12px; background:rgba(96,165,250,.08); border:1px dashed rgba(96,165,250,.3); border-radius:14px; color:var(--blue); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; transition:all .2s; }
     .btn-new-saving:hover { background:rgba(96,165,250,.14); border-color:rgba(96,165,250,.5); }
@@ -205,7 +217,7 @@
       padding:20px; opacity:0; pointer-events:none; transition:opacity .2s;
     }
     .modal-overlay.open { opacity:1; pointer-events:all; }
-    .modal { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:28px 24px; width:100%; max-width:380px; transform:translateY(16px); transition:transform .2s; }
+    .modal { max-height:calc(100vh - 40px); overflow-y:auto; background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:28px 24px; width:100%; max-width:380px; transform:translateY(16px); transition:transform .2s; }
     .modal-overlay.open .modal { transform:translateY(0); }
     .modal h3 { font-size:16px; font-weight:700; margin-bottom:8px; }
     .modal p  { font-size:13px; color:var(--textS); margin-bottom:20px; }
@@ -354,9 +366,10 @@
         <div class="day-bars" id="day-bars"></div>
       </div>
 
-      <div class="card" id="cat-card" style="display:none">
+      <div class="card" id="cat-card">
         <div class="card-title">🏷️ Por categoría</div>
         <div id="cat-list"></div>
+        <button class="btn-link" data-action="openBudgetModal">🎯 Poner un límite de gasto</button>
       </div>
 
       <div class="card">
@@ -602,15 +615,19 @@
   <!-- Modal: Nueva meta de ahorro -->
   <div class="modal-overlay" id="modal-new-goal">
     <div class="modal" role="dialog" aria-modal="true">
-      <h3>🏦 Nueva meta de ahorro</h3>
+      <h3 id="goal-title">🏦 Nueva meta de ahorro</h3>
       <p>Dale un nombre a este ahorro (ej: Nevera, Casa, Vacaciones)</p>
       <div class="form-group">
         <label for="goal-name">Nombre</label>
         <input type="text" id="goal-name" placeholder="Nombre del ahorro" maxlength="40" />
       </div>
+      <div class="form-group">
+        <label for="goal-target">¿Cuánto quieres reunir? (opcional)</label>
+        <input type="text" class="money" id="goal-target" placeholder="Ej: 2.000.000" inputmode="numeric" autocomplete="off" />
+      </div>
       <div class="modal-actions">
         <button class="btn-cancel" data-action="closeModal" data-arg="modal-new-goal">Cancelar</button>
-        <button data-primary class="btn-confirm-blue" data-action="handleNewGoal">Crear</button>
+        <button data-primary class="btn-confirm-blue" id="goal-ok" data-action="handleGoal">Crear</button>
       </div>
     </div>
   </div>
@@ -629,6 +646,75 @@
       </div>
       <div class="modal-actions">
         <button class="btn-confirm-blue" id="btn-first-period">Continuar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Retirar de un ahorro -->
+  <div class="modal-overlay" id="modal-withdraw">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3>↩️ Retirar de tu ahorro</h3>
+      <p id="withdraw-msg"></p>
+      <div class="form-group">
+        <label for="withdraw-amount">¿Cuánto vas a retirar?</label>
+        <input type="text" class="money" id="withdraw-amount" placeholder="Ej: 50.000" inputmode="numeric" autocomplete="off" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" data-action="closeModal" data-arg="modal-withdraw">Cancelar</button>
+        <button data-primary class="btn-confirm-blue" data-action="handleWithdraw">Retirar</button>
+      </div>
+      <button class="btn-link" data-action="withdrawAll">Poner todo lo que hay</button>
+    </div>
+  </div>
+
+  <!-- Modal: Límite por categoría -->
+  <div class="modal-overlay" id="modal-budget">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3>🎯 Límite de gasto</h3>
+      <p id="budget-msg"></p>
+      <div class="form-group">
+        <label for="budget-category">Categoría</label>
+        <select class="full" id="budget-category" data-change="onBudgetCategoryChange"></select>
+      </div>
+      <div class="form-group">
+        <label for="budget-amount">Límite (COP)</label>
+        <input type="text" class="money" id="budget-amount" placeholder="Ej: 200.000" inputmode="numeric" autocomplete="off" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" data-action="closeModal" data-arg="modal-budget">Cancelar</button>
+        <button data-primary class="btn-confirm-green" data-action="handleBudget">Guardar</button>
+      </div>
+      <button class="btn-link" id="budget-remove" data-action="removeBudget" hidden>Quitar este límite</button>
+    </div>
+  </div>
+
+  <!-- Modal: Editar movimiento -->
+  <div class="modal-overlay" id="modal-edit">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3>✏️ Editar movimiento</h3>
+      <div class="form-group">
+        <label for="edit-amount">Monto (COP)</label>
+        <input type="text" class="money" id="edit-amount" placeholder="Ej: 50.000" inputmode="numeric" autocomplete="off" />
+      </div>
+      <div class="form-group">
+        <label for="edit-desc">Descripción</label>
+        <input type="text" id="edit-desc" maxlength="200" />
+      </div>
+      <div class="form-group" id="edit-cat-group">
+        <label for="edit-category">Categoría</label>
+        <select class="full" id="edit-category"></select>
+      </div>
+      <div class="form-group" id="edit-goal-group">
+        <label for="edit-goal">Meta de ahorro</label>
+        <select class="full" id="edit-goal"></select>
+      </div>
+      <div class="form-group" id="edit-date-group">
+        <label for="edit-date">Fecha</label>
+        <input type="date" id="edit-date" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" data-action="closeModal" data-arg="modal-edit">Cancelar</button>
+        <button data-primary class="btn-confirm-green" data-action="handleEdit">Guardar</button>
       </div>
     </div>
   </div>

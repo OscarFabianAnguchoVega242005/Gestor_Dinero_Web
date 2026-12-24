@@ -3,6 +3,7 @@
 
 const MAX_AMOUNT     = 2000000000; // la columna amount es integer
 const CARRY_CATEGORY = '💰 Saldo anterior';
+const WITHDRAW_CATEGORY = '🏦 Retiro de ahorro'; // se guarda como ingreso y resta de lo ahorrado
 
 let currentUser       = null;
 let userProfile       = {};
@@ -22,9 +23,15 @@ async function init() {
     if (!session) { window.location.replace('auth.html'); return; }
 
     currentUser = session.user;
+    // La sesión guardada puede tener el perfil viejo si se cambió en otro equipo
+    const { data: fresh } = await _supabase.auth.getUser();
+    if (fresh?.user) currentUser = fresh.user;
+    const profile = currentUser.user_metadata || {};
     userProfile = {
-      full_name:  currentUser.user_metadata?.full_name || currentUser.email,
-      pay_period: currentUser.user_metadata?.pay_period || 'weekly',
+      full_name:    profile.full_name || currentUser.email,
+      pay_period:   ['weekly', 'biweekly', 'monthly'].includes(profile.pay_period) ? profile.pay_period : 'weekly',
+      budgets:      { ...profile.budgets },      // límite de gasto por categoría en cada período
+      goal_targets: { ...profile.goal_targets }, // cuánto se quiere ahorrar en cada meta
     };
     document.getElementById('user-name').textContent = userProfile.full_name;
 
@@ -51,10 +58,11 @@ async function init() {
   }
 }
 
-async function savePayPeriod(pay_period) {
-  const { error } = await _supabase.auth.updateUser({ data: { pay_period } });
-  if (error) { showToast('No se pudo guardar, inténtalo de nuevo', 'var(--red)'); return false; }
-  userProfile.pay_period = pay_period;
+// Preferencias en el perfil de la cuenta: pay_period, budgets o goal_targets
+async function saveProfile(changes) {
+  const { error } = await _supabase.auth.updateUser({ data: changes });
+  if (error) { console.error('saveProfile:', error); showToast('No se pudo guardar, inténtalo de nuevo', 'var(--red)'); return false; }
+  Object.assign(userProfile, changes);
   return true;
 }
 
@@ -63,7 +71,7 @@ function askPayPeriod() {
     const btn = document.getElementById('btn-first-period');
     btn.onclick = async () => {
       btn.disabled = true;
-      const saved = await savePayPeriod(document.getElementById('first-period').value);
+      const saved = await saveProfile({ pay_period: document.getElementById('first-period').value });
       btn.disabled = false;
       if (!saved) return;
       closeModal('modal-period');
@@ -138,7 +146,7 @@ function buildPayPeriodUI() {
 async function onPayPeriodChange() {
   const sel = document.getElementById('period-type');
   sel.disabled = true;
-  const saved = await savePayPeriod(sel.value);
+  const saved = await saveProfile({ pay_period: sel.value });
   sel.disabled = false;
   if (!saved) { sel.value = getPeriodType(); return; }
 
@@ -147,7 +155,8 @@ async function onPayPeriodChange() {
   buildPayPeriodUI();
   resetRecurringForm();
   renderAll();
-  showToast('✅ Período actualizado', 'var(--green)');
+  showToast(Object.keys(userProfile.budgets).length
+    ? '✅ Período actualizado. Revisa tus límites por categoría' : '✅ Período actualizado', 'var(--green)');
 }
 
 // ── Cargar datos ──────────────────────────────────────────
@@ -245,7 +254,7 @@ function movementDate(t) {
   if (!t.created_at) return t.week_day;
   const date = new Date(t.created_at);
   // En datos antiguos el día elegido puede no coincidir con el de registro
-  return weekDayName(date) === t.week_day ? `${t.week_day} ${shortDate(date)}` : t.week_day;
+  return weekDayName(date) === t.week_day ? `${t.week_day.slice(0, 3)} ${shortDate(date)}` : t.week_day;
 }
 
 let toastTimer;
@@ -260,14 +269,22 @@ function showToast(msg, color) {
 
 // ── Render principal ──────────────────────────────────────
 
+function sumOf(rows)       { return rows.reduce((sum, t) => sum + t.amount, 0); }
+function isWithdrawal(t)   { return t.type === 'income' && t.category === WITHDRAW_CATEGORY; }
+function isSavingMove(t)   { return t.type === 'saving' || isWithdrawal(t); }
+function savedIn(rows)     { return rows.filter(isSavingMove).reduce((sum, t) => sum + (t.type === 'saving' ? t.amount : -t.amount), 0); }
+// goalId null: ahorros sin meta. Una meta borrada también cuenta como "sin meta".
+function goalOf(t)         { return savingGoals.some(g => g.id === t.goal_id) ? t.goal_id : null; }
+function goalTotal(goalId, rows = transactions) { return savedIn(rows.filter(t => goalOf(t) === goalId)); }
+
 function renderAll() {
   buildPeriodSelector();
   const txns    = periodTxns(selectedKey);
-  const income  = txns.filter(t => t.type === 'income') .reduce((s,t) => s + t.amount, 0);
-  const expense = txns.filter(t => t.type === 'expense').reduce((s,t) => s + t.amount, 0);
-  const saved   = txns.filter(t => t.type === 'saving') .reduce((s,t) => s + t.amount, 0);
+  const income  = sumOf(txns.filter(t => t.type === 'income' && !isWithdrawal(t)));
+  const expense = sumOf(txns.filter(t => t.type === 'expense'));
+  const saved   = savedIn(txns);
   const balance = income - expense - saved;
-  const spendPct = income === 0 ? 0 : Math.min(100, Math.round(((expense + saved) / income) * 100));
+  const spendPct = income === 0 ? 0 : Math.max(0, Math.min(100, Math.round(((expense + saved) / income) * 100)));
 
   const balEl = document.getElementById('balance-amount');
   balEl.textContent = formatSigned(balance);
@@ -275,7 +292,7 @@ function renderAll() {
 
   document.getElementById('stat-income').textContent   = formatCOP(income);
   document.getElementById('stat-expenses').textContent = formatCOP(expense);
-  document.getElementById('stat-saved').textContent    = formatCOP(saved);
+  document.getElementById('stat-saved').textContent    = formatSigned(saved);
   document.getElementById('stat-pct').textContent      = income ? spendPct + '%' : '—';
 
   const pw = document.getElementById('progress-wrap');
@@ -371,22 +388,72 @@ function renderDayBars(txns) {
 }
 
 function renderCategories(txns, totalExpense) {
-  const map = {};
-  txns.filter(t => t.type === 'expense').forEach(t => {
-    map[t.category] = (map[t.category] || 0) + t.amount;
-  });
+  const budgets = userProfile.budgets;
+  const map = Object.fromEntries(Object.keys(budgets).map(cat => [cat, 0]));
+  txns.filter(t => t.type === 'expense').forEach(t => { map[t.category] = (map[t.category] || 0) + t.amount; });
   const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
-  const card    = document.getElementById('cat-card');
-  if (!entries.length) { card.style.display = 'none'; return; }
-  card.style.display = 'block';
+
   document.getElementById('cat-list').innerHTML = entries.map(([cat, amt]) => {
-    const pct = totalExpense === 0 ? 0 : Math.round((amt / totalExpense) * 100);
+    const limit = budgets[cat];
+    const pct   = limit ? Math.round((amt / limit) * 100) : totalExpense ? Math.round((amt / totalExpense) * 100) : 0;
+    const level = !limit ? '' : pct > 100 ? 'over' : pct >= 80 ? 'near' : 'fine';
+    const note  = !limit ? '' : amt > limit ? `Te pasaste por ${formatCOP(amt - limit)}` : `Te quedan ${formatCOP(limit - amt)} (${pct}% usado)`;
     return `
-      <div class="cat-row">
-        <div class="cat-row-top"><span class="cat-name">${esc(cat)}</span><span class="cat-amt">${formatCOP(amt)}</span></div>
-        <div class="cat-fill"><div class="cat-inner" style="width:${pct}%"></div></div>
-      </div>`;
-  }).join('');
+      <button class="cat-row" data-action="openBudgetModal" data-arg="${esc(cat)}" aria-label="Límite de ${esc(cat)}">
+        <span class="cat-row-top"><span class="cat-name">${esc(cat)}</span><span class="cat-amt">${formatCOP(amt)}${limit ? `<small> / ${formatCOP(limit)}</small>` : ''}</span></span>
+        <span class="cat-fill"><span class="cat-inner ${level}" style="width:${Math.min(100, pct)}%"></span></span>
+        ${note ? `<span class="cat-note ${level}">${note}</span>` : ''}
+      </button>`;
+  }).join('') || '<div class="empty-state">Aquí verás en qué gastas</div>';
+}
+
+// ── Límites por categoría ─────────────────────────────────
+
+function openBudgetModal(category) {
+  const sel = document.getElementById('budget-category');
+  const options = [...document.getElementById('add-category').options].map(o => o.value);
+  if (category && !options.includes(category)) options.push(category);
+  sel.innerHTML = options.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  if (category) sel.value = category;
+  document.getElementById('budget-msg').textContent =
+    `¿Cuánto quieres gastar como máximo ${{ weekly: 'cada semana', biweekly: 'cada quincena', monthly: 'cada mes' }[getPeriodType()]}? Te avisamos al llegar al 80%.`;
+  onBudgetCategoryChange();
+  openModal('modal-budget');
+  document.getElementById('budget-amount').focus();
+}
+
+function onBudgetCategoryChange() {
+  const limit = userProfile.budgets[document.getElementById('budget-category').value];
+  document.getElementById('budget-amount').value = limit ? limit.toLocaleString('es-CO') : '';
+  document.getElementById('budget-remove').hidden = !limit;
+}
+
+async function handleBudget() {
+  const amount = readMoney('budget-amount');
+  if (!amount) return;
+  await saveBudgets({ ...userProfile.budgets, [document.getElementById('budget-category').value]: amount }, '🎯 Límite guardado');
+}
+
+async function removeBudget() {
+  const { [document.getElementById('budget-category').value]: _, ...rest } = userProfile.budgets;
+  await saveBudgets(rest, 'Límite quitado');
+}
+
+async function saveBudgets(budgets, message) {
+  if (!await saveProfile({ budgets })) return;
+  closeModal('modal-budget');
+  renderAll();
+  showToast(message, 'var(--purpleP)');
+}
+
+function budgetWarning(category, key) {
+  const limit = userProfile.budgets[category];
+  if (!limit) return null;
+  const spent = sumOf(periodTxns(key).filter(t => t.type === 'expense' && t.category === category));
+  const name  = category.split(' ').slice(1).join(' ');
+  if (spent > limit)        return `⚠️ Te pasaste ${formatCOP(spent - limit)} del límite de ${name}`;
+  if (spent >= limit * 0.8) return `⚠️ Llevas el ${Math.round((spent / limit) * 100)}% del límite de ${name}`;
+  return null;
 }
 
 function renderTxList(txns) {
@@ -400,7 +467,7 @@ function renderTxList(txns) {
     const cls      = isIncome ? 'income' : isSaving ? 'saving' : 'expense';
     const sign     = isIncome ? '+' : '-';
     const emoji    = t.category.split(' ')[0];
-    const goalName = isSaving && t.goal_id
+    const goalName = isSavingMove(t) && t.goal_id
       ? (savingGoals.find(g => g.id === t.goal_id)?.name || '') : '';
     const meta = goalName
       ? `${movementDate(t)} · ${goalName}`
@@ -410,10 +477,10 @@ function renderTxList(txns) {
     return `
       <div class="tx-item">
         <div class="tx-icon ${cls}">${esc(emoji)}</div>
-        <div class="tx-info">
-          <div class="tx-desc">${esc(t.description)}${recTag}</div>
-          <div class="tx-meta">${esc(meta)}</div>
-        </div>
+        <button class="tx-info" data-action="openEditModal" data-arg="${esc(t.id)}" aria-label="Editar ${esc(t.description)}">
+          <span class="tx-desc">${esc(t.description)}${recTag}</span>
+          <span class="tx-meta">${esc(meta)} ✎</span>
+        </button>
         <div class="tx-right">
           <span class="tx-amount ${cls}">${sign}${formatCOP(t.amount)}</span>
           <button class="btn-del" data-del="tx" data-id="${esc(t.id)}" aria-label="Eliminar movimiento">✕</button>
@@ -425,58 +492,54 @@ function renderTxList(txns) {
 // ── Ahorros ───────────────────────────────────────────────
 
 function renderSavings() {
-  const totals = {};
-  savingGoals.forEach(g => totals[g.id] = 0);
-  transactions.filter(t => t.type === 'saving').forEach(t => {
-    if (t.goal_id && totals[t.goal_id] !== undefined) totals[t.goal_id] += t.amount;
-  });
-
-  const grandTotal = Object.values(totals).reduce((s, v) => s + v, 0)
-    + transactions.filter(t => t.type === 'saving' && !t.goal_id).reduce((s, t) => s + t.amount, 0);
-
-  document.getElementById('savings-grand-total').textContent = formatCOP(grandTotal);
+  document.getElementById('savings-grand-total').textContent = formatSigned(savedIn(transactions));
   document.getElementById('savings-goals-count').textContent =
     `${savingGoals.length} meta${savingGoals.length !== 1 ? 's' : ''} de ahorro`;
 
-  if (!savingGoals.length) {
-    document.getElementById('savings-grid').innerHTML =
-      `<div style="grid-column:1/-1"><div class="empty-state">Aún no tienes metas de ahorro.<br>¡Crea una abajo!</div></div>`;
-  } else {
-    document.getElementById('savings-grid').innerHTML = savingGoals.map(g => {
-      const total = totals[g.id] || 0;
-      const count = transactions.filter(t => t.type === 'saving' && t.goal_id === g.id).length;
-      return `
-        <div class="saving-card">
-          <button class="saving-card-del" data-del="goal" data-id="${esc(g.id)}" aria-label="Eliminar meta">✕</button>
-          <div class="saving-card-name">${esc(g.name)}</div>
-          <div class="saving-card-amount">${formatCOP(total)}</div>
-          <div class="saving-card-count">${count} depósito${count !== 1 ? 's' : ''}</div>
-          <button class="saving-card-add" data-action="saveToGoal" data-arg="${esc(g.id)}">+ Ahorrar</button>
-        </div>`;
-    }).join('');
-  }
+  const cards = savingGoals.map(g => goalCard(g.id, g.name));
+  if (goalTotal(null)) cards.push(goalCard('', 'Sin meta'));
+  document.getElementById('savings-grid').innerHTML = cards.join('')
+    || '<div class="savings-empty empty-state">Aún no tienes metas de ahorro.<br>¡Crea una abajo!</div>';
 
-  const savingTxns = transactions.filter(t => t.type === 'saving').slice(0, 20);
-  if (!savingTxns.length) {
-    document.getElementById('saving-tx-list').innerHTML = '<div class="empty-state">Sin depósitos aún</div>';
-  } else {
-    document.getElementById('saving-tx-list').innerHTML = savingTxns.map(t => {
-      const goalName = t.goal_id
-        ? (savingGoals.find(g => g.id === t.goal_id)?.name || 'Sin meta') : 'Sin asignar';
-      return `
-        <div class="tx-item">
-          <div class="tx-icon saving">🏦</div>
-          <div class="tx-info">
-            <div class="tx-desc">${esc(t.description)}</div>
-            <div class="tx-meta">${esc(goalName)} · ${esc(movementDate(t))}</div>
-          </div>
-          <div class="tx-right">
-            <span class="tx-amount saving">+${formatCOP(t.amount)}</span>
-            <button class="btn-del" data-del="tx" data-id="${esc(t.id)}" aria-label="Eliminar movimiento">✕</button>
-          </div>
-        </div>`;
-    }).join('');
-  }
+  const moves = transactions.filter(isSavingMove).slice(0, 20);
+  document.getElementById('saving-tx-list').innerHTML = moves.map(t => {
+    const goalName = savingGoals.find(g => g.id === t.goal_id)?.name || 'Sin meta';
+    const out = isWithdrawal(t);
+    return `
+      <div class="tx-item">
+        <div class="tx-icon saving">${out ? '↩️' : '🏦'}</div>
+        <button class="tx-info" data-action="openEditModal" data-arg="${esc(t.id)}" aria-label="Editar ${esc(t.description)}">
+          <span class="tx-desc">${esc(t.description)}</span>
+          <span class="tx-meta">${esc(goalName)} · ${esc(movementDate(t))} ✎</span>
+        </button>
+        <div class="tx-right">
+          <span class="tx-amount ${out ? 'expense' : 'saving'}">${out ? '-' : '+'}${formatCOP(t.amount)}</span>
+          <button class="btn-del" data-del="tx" data-id="${esc(t.id)}" aria-label="Eliminar movimiento">✕</button>
+        </div>
+      </div>`;
+  }).join('') || '<div class="empty-state">Sin depósitos aún</div>';
+}
+
+function goalCard(id, name) {
+  const total  = goalTotal(id || null);
+  const target = id ? userProfile.goal_targets[id] : null;
+  const pct    = target ? Math.max(0, Math.min(100, Math.floor((total / target) * 100))) : 0;
+  const status = !target ? (id ? 'Sin objetivo todavía' : 'Ahorros sin asignar')
+    : total >= target ? '🎉 ¡Meta cumplida!' : `Te faltan ${formatCOP(target - total)}`;
+  return `
+    <div class="saving-card">
+      ${id ? `<button class="saving-card-del" data-del="goal" data-id="${esc(id)}" aria-label="Eliminar meta">✕</button>` : ''}
+      <div class="saving-card-name">${esc(name)}</div>
+      <div class="saving-card-amount">${formatSigned(total)}</div>
+      ${target ? `<div class="saving-card-count">de ${formatCOP(target)} · ${pct}%</div>
+      <div class="goal-bar"><div class="${total >= target ? 'done' : ''}" style="width:${pct}%"></div></div>` : ''}
+      <div class="saving-card-count">${status}</div>
+      <div class="saving-card-actions">
+        <button data-action="saveToGoal" data-arg="${esc(id)}">Ahorrar</button>
+        ${total > 0 ? `<button data-action="openWithdrawModal" data-arg="${esc(id)}">Retirar</button>` : ''}
+        ${id ? `<button data-action="editGoal" data-arg="${esc(id)}" aria-label="Editar meta">Editar</button>` : ''}
+      </div>
+    </div>`;
 }
 
 function buildSavingGoalSelect() {
@@ -485,10 +548,22 @@ function buildSavingGoalSelect() {
     + savingGoals.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
 }
 
-function openNewGoalModal() {
-  document.getElementById('goal-name').value = '';
+let editingGoalId = null;
+
+function openGoalModal(goal = null) {
+  editingGoalId = goal?.id || null;
+  const target  = goal && userProfile.goal_targets[goal.id];
+  document.getElementById('goal-title').textContent = goal ? '✏️ Editar meta' : '🏦 Nueva meta de ahorro';
+  document.getElementById('goal-ok').textContent    = goal ? 'Guardar' : 'Crear';
+  document.getElementById('goal-name').value   = goal?.name || '';
+  document.getElementById('goal-target').value = target ? target.toLocaleString('es-CO') : '';
   openModal('modal-new-goal');
   document.getElementById('goal-name').focus();
+}
+
+function editGoal(id) {
+  const goal = savingGoals.find(g => g.id === id);
+  if (goal) openGoalModal(goal);
 }
 
 function saveToGoal(id) {
@@ -498,18 +573,127 @@ function saveToGoal(id) {
   document.getElementById('add-amount').focus();
 }
 
-async function handleNewGoal() {
+async function handleGoal() {
   const name = document.getElementById('goal-name').value.trim();
   if (!name) return showToast('Ingresa un nombre', 'var(--red)');
-  const { data, error } = await _supabase.from('saving_goals').insert([{
-    user_id: currentUser.id, name
-  }]).select().single();
-  if (error) { showToast('Error al crear la meta', 'var(--red)'); return; }
-  closeModal('modal-new-goal');
-  savingGoals.push(data);
+  const hasTarget = document.getElementById('goal-target').value !== '';
+  const target    = hasTarget ? readMoney('goal-target') : null;
+  if (hasTarget && !target) return;
+
+  const table = _supabase.from('saving_goals');
+  const { data, error } = await (editingGoalId
+    ? table.update({ name }).eq('id', editingGoalId)
+    : table.insert([{ user_id: currentUser.id, name }])
+  ).select().single();
+  if (error) { console.error('goal:', error); showToast('Error al guardar la meta', 'var(--red)'); return; }
+
+  const wasEditing = !!editingGoalId;
+  if (wasEditing) Object.assign(savingGoals.find(g => g.id === data.id), data);
+  else savingGoals.push(data);
+  editingGoalId = data.id; // si falla el objetivo, al reintentar no se crea otra meta
   buildSavingGoalSelect();
-  renderSavings();
-  showToast('✅ Meta creada', 'var(--blue)');
+  renderAll();
+
+  if ((userProfile.goal_targets[data.id] || null) !== target) {
+    // De paso se limpian los objetivos de metas que ya no existen
+    const targets = Object.fromEntries(Object.entries(userProfile.goal_targets).filter(([id]) => savingGoals.some(g => g.id === id)));
+    if (target) targets[data.id] = target; else delete targets[data.id];
+    if (!await saveProfile({ goal_targets: targets })) return;
+  }
+  closeModal('modal-new-goal');
+  renderAll();
+  showToast(wasEditing ? '✅ Meta actualizada' : '✅ Meta creada', 'var(--blue)');
+}
+
+// ── Retirar de un ahorro ──────────────────────────────────
+
+let withdrawGoalId = null;
+
+function openWithdrawModal(id) {
+  withdrawGoalId = id || null;
+  const name = savingGoals.find(g => g.id === withdrawGoalId)?.name || 'Sin meta';
+  document.getElementById('withdraw-msg').textContent =
+    `Tienes ${formatCOP(goalTotal(withdrawGoalId))} en "${name}". Lo que retires vuelve a tu balance de hoy.`;
+  document.getElementById('withdraw-amount').value = '';
+  openModal('modal-withdraw');
+  document.getElementById('withdraw-amount').focus();
+}
+
+function withdrawAll() {
+  document.getElementById('withdraw-amount').value = goalTotal(withdrawGoalId).toLocaleString('es-CO');
+}
+
+async function handleWithdraw() {
+  const amount = readMoney('withdraw-amount');
+  if (!amount) return;
+  const available = goalTotal(withdrawGoalId);
+  if (amount > available) return showToast(`Solo tienes ${formatCOP(available)} ahí`, 'var(--red)');
+  const name = savingGoals.find(g => g.id === withdrawGoalId)?.name;
+  if (await saveMovement([buildMovement({
+    type: 'income', amount, category: WITHDRAW_CATEGORY, goal_id: withdrawGoalId,
+    description: name ? `Retiro de ${name}` : 'Retiro de ahorro',
+  })])) closeModal('modal-withdraw');
+}
+
+// ── Editar un movimiento ──────────────────────────────────
+
+let editingTx = null;
+
+function openEditModal(id) {
+  const t = transactions.find(x => x.id === id);
+  if (!t) return;
+  editingTx = t;
+  const fill = (selId, sourceId, value) => {
+    const sel = document.getElementById(selId);
+    sel.innerHTML = document.getElementById(sourceId).innerHTML;
+    if (![...sel.options].some(o => o.value === value)) sel.add(new Option(value, value));
+    sel.value = value;
+  };
+  document.getElementById('edit-amount').value = t.amount.toLocaleString('es-CO');
+  document.getElementById('edit-desc').value   = t.description;
+  document.getElementById('edit-cat-group').hidden  = t.type !== 'expense';
+  document.getElementById('edit-goal-group').hidden = !isSavingMove(t);
+  if (t.type === 'expense') fill('edit-category', 'add-category', t.category);
+  if (isSavingMove(t))      fill('edit-goal', 'add-saving-goal', goalOf(t) || '');
+  // La fecha de un gasto automático la decide la lista: cambiarla podría repetir u omitir cobros
+  document.getElementById('edit-date-group').hidden = !!t.recurring_id;
+  const date = document.getElementById('edit-date');
+  date.max   = localISODate(new Date());
+  date.value = localISODate(new Date(t.created_at));
+  openModal('modal-edit');
+}
+
+async function handleEdit() {
+  const t = editingTx;
+  const amount = readMoney('edit-amount');
+  if (!t || !amount) return;
+  const changes = { amount, description: document.getElementById('edit-desc').value.trim() || t.description };
+  if (t.type === 'expense') changes.category = document.getElementById('edit-category').value;
+  if (isSavingMove(t))      changes.goal_id  = document.getElementById('edit-goal').value || null;
+
+  const date = document.getElementById('edit-date').value;
+  if (!t.recurring_id && date !== localISODate(new Date(t.created_at))) {
+    if (!date || date > localISODate(new Date()) || date < '2000-01-01')
+      return showToast('Elige una fecha de hoy o anterior', 'var(--red)');
+    const { week_day, period_key, created_at } = buildMovement({}, date);
+    Object.assign(changes, { week_day, period_key, created_at });
+  }
+
+  // Se comprueba cómo quedaría todo antes de guardar
+  const updated = { ...t, ...changes };
+  const others  = transactions.filter(x => x !== t);
+  const after   = [...others, updated];
+  if (isSavingMove(t) && [t, updated].some(x => goalTotal(goalOf(x), after) < 0))
+    return showToast('Ese ahorro quedaría en negativo por los retiros', 'var(--red)');
+  if (t.type === 'saving' && amount > t.amount && balanceOf(updated.period_key, others) < amount)
+    return showToast('No te alcanza para ahorrar eso en ese período', 'var(--red)');
+
+  const { data, error } = await _supabase.from('transactions').update(changes).eq('id', t.id).select().single();
+  if (error) { console.error('edit:', error); showToast('Error al guardar', 'var(--red)'); return; }
+  setTransactions([...others, data]);
+  closeModal('modal-edit');
+  renderAll();
+  showToast((data.type === 'expense' && budgetWarning(data.category, data.period_key)) || '✅ Cambios guardados');
 }
 
 // Pide confirmación y ejecuta los borrados en orden. Si alguno falla, se recarga
@@ -536,9 +720,9 @@ function confirmAction(title, message, doneMessage, buildDeletes) {
 }
 
 function confirmDeleteGoal(id, name) {
-  const total = transactions.filter(t => t.goal_id === id).reduce((s, t) => s + t.amount, 0);
+  const total = goalTotal(id);
   confirmAction('Eliminar meta',
-    `¿Borrar "${name}" y todos sus depósitos?` + (total ? ` Los ${formatCOP(total)} volverán a tu balance.` : ''),
+    `¿Borrar "${name}" con todos sus depósitos y retiros?` + (total ? ` Los ${formatCOP(total)} volverán al balance de la fecha en que los ahorraste.` : ''),
     '🗑️ Meta eliminada', () => [
       _supabase.from('transactions').delete().eq('goal_id', id),
       _supabase.from('saving_goals').delete().eq('id', id),
@@ -624,8 +808,15 @@ async function saveMovement(rows) {
   setDefaultDate();
   selectedKey = period_key;
   switchView('home');
+  const last    = rows[rows.length - 1];
+  const target  = type === 'saving' && userProfile.goal_targets[last.goal_id];
+  const total   = target ? goalTotal(last.goal_id) : 0;
+  const reached = target && total >= target && total - last.amount < target;
   showToast(
-    { expense: '✅ Gasto registrado', income: '✅ Ingreso registrado', saving: '✅ Ahorro registrado' }[type],
+    (type === 'expense' && budgetWarning(last.category, period_key))
+      || (reached && '🎉 ¡Cumpliste tu meta de ahorro!')
+      || (isWithdrawal(last) && '✅ Retiro registrado')
+      || { expense: '✅ Gasto registrado', income: '✅ Ingreso registrado', saving: '✅ Ahorro registrado' }[type],
     { expense: 'var(--textP)', income: 'var(--green)', saving: 'var(--blue)' }[type]
   );
   return true;
@@ -635,8 +826,8 @@ async function saveMovement(rows) {
 
 let pendingMovement = null; // gasto o ahorro que espera a que se agregue dinero
 
-function balanceOf(key) {
-  return periodTxns(key).reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
+function balanceOf(key, rows = transactions) {
+  return rows.filter(t => t.period_key === key).reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
 }
 
 function openMoneyModal(movement) {
@@ -879,6 +1070,9 @@ function renderRecurringList() {
 // ── Eliminar ──────────────────────────────────────────────
 
 function confirmDelete(id, desc) {
+  const t = transactions.find(x => x.id === id);
+  if (t?.type === 'saving' && goalTotal(goalOf(t)) < t.amount)
+    return showToast('Ya retiraste parte de ese ahorro. Borra antes el retiro', 'var(--red)');
   confirmAction('Eliminar movimiento', `¿Seguro que quieres borrar "${desc}"?`, '🗑️ Eliminado',
     () => [_supabase.from('transactions').delete().eq('id', id)]);
 }
@@ -902,7 +1096,7 @@ function handleExport() {
   };
   const types = { income: 'Ingreso', expense: 'Gasto', saving: 'Ahorro' };
   const lines = transactions.map(t => [
-    cell(t.created_at ? localISODate(new Date(t.created_at)) : ''), cell(types[t.type]), cell(t.description),
+    cell(t.created_at ? localISODate(new Date(t.created_at)) : ''), cell(isWithdrawal(t) ? 'Retiro de ahorro' : types[t.type]), cell(t.description),
     cell(t.category), cell(savingGoals.find(g => g.id === t.goal_id)?.name), t.amount,
   ].join(';'));
   const csv = '\uFEFF' + ['Fecha;Tipo;Descripción;Categoría;Meta;Monto', ...lines].join('\r\n');
@@ -991,17 +1185,20 @@ function once(fn) {
 }
 
 const ACTIONS = {
-  handleLogout, openSalaryModal, switchView, setType, openNewGoalModal, confirmClearAll, closeModal,
+  handleLogout, openSalaryModal, switchView, setType, confirmClearAll, closeModal,
   saveToGoal, openPeriod, editRecurring, handleExport,
+  editGoal, openWithdrawModal, withdrawAll, openEditModal, openBudgetModal,
+  openNewGoalModal: () => openGoalModal(),
   handleAdd: once(handleAdd), handleAddRecurring: once(handleAddRecurring), handleSalary: once(handleSalary),
-  handleNewGoal: once(handleNewGoal), handleMoney: once(handleMoney), skipMoney: once(skipMoney),
+  handleGoal: once(handleGoal), handleWithdraw: once(handleWithdraw), handleEdit: once(handleEdit),
+  handleBudget: once(handleBudget), removeBudget: once(removeBudget), handleMoney: once(handleMoney), skipMoney: once(skipMoney),
   handleCarryOver: once(handleCarryOver),
   openMoneyModal: () => openMoneyModal(),
   cancelEditRecurring: () => resetRecurringForm(),
   reload: () => window.location.reload(),
   quickExpense: () => { switchView('add'); setType('expense'); },
 };
-const CHANGE_ACTIONS = { onPeriodChange, onRecFreqChange, onRecCategoryChange, onPayPeriodChange };
+const CHANGE_ACTIONS = { onPeriodChange, onRecFreqChange, onRecCategoryChange, onPayPeriodChange, onBudgetCategoryChange };
 
 // Los botones de borrar llevan solo el id; el nombre se toma de los datos cargados.
 const DELETE_HANDLERS = {
